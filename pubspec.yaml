@@ -1,0 +1,41 @@
+name: weloop_flutter
+description: >-
+  Add the Weloop feedback widget to your Flutter app: sign users in with a
+  JWT, open the widget from your own UI or a floating button, and badge
+  unread replies.
+version: 0.1.0
+homepage: https://weloop.ai
+repository: https://github.com/weloop-ai/weloop-flutter
+issue_tracker: https://github.com/weloop-ai/weloop-flutter/issues
+topics:
+  - feedback
+  - survey
+  - nps
+  - webview
+
+# The code imports both WebView plugins, so pana cannot infer the platforms
+# from the imports alone.
+platforms:
+  android:
+  ios:
+
+environment:
+  sdk: ^3.13.0
+  flutter: ">=3.47.0"
+
+dependencies:
+  file_selector: ^1.1.0
+  flutter:
+    sdk: flutter
+  material_ui: ^1.11.1
+  url_launcher: ^6.3.3
+  webview_flutter: ^4.14.1
+  webview_flutter_android: ^4.14.1
+  webview_flutter_wkwebview: ^3.27.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:

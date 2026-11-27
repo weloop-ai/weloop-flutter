@@ -1,0 +1,27 @@
+# Publishes to pub.dev when a `v<version>` tag is pushed. pub.dev trusts
+# this workflow through GitHub OIDC: on the package's admin page, turn on
+# automated publishing for this repository, the `v{{version}}` tag pattern
+# and the `pub.dev` environment.
+#
+# setup-dart writes the OIDC credentials; flutter-action provides the
+# Flutter SDK a Flutter package needs to publish.
+name: Publish
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: pub.dev
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+      - run: flutter pub get
+      - run: flutter pub publish --force

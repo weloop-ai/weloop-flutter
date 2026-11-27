@@ -1,0 +1,96 @@
+# AGENTS.md
+
+Rules for AI agents and contributors working on `weloop_flutter`. Read
+`README.md` first for what the package does and how apps use it.
+
+## How it works
+
+The package does not render the widget itself. It loads
+`https://js.weloop.ai/v1/<projectId>/host.html` in one WebView and talks to
+it in both directions:
+
+- **App to widget:** `weloop(...)` calls run through
+  `WebViewController.runJavaScript`, built by `weloopCallScript` with
+  `jsonEncode`. Never build the script by string concatenation.
+- **Widget to app:** `host.html` posts each event as the JSON string
+  `{"event": "<name>", "payload": <JSON or null>}` to the `WeloopNative`
+  JavaScript channel. `parseWeloopEvent` reads it.
+
+`host.html` and `widget.js` live in the Weloop monorepo (`apps/snippet`), not
+here. Their contract is documented in that app's README, section "Native apps
+(`host.html`)". To use a new event or call, change the snippet first, deploy
+it, then release the package. Old app releases stay in the stores for years,
+so the contract only grows: never rename or remove an event.
+
+## Layout
+
+| File                           | Owns                                                                            |
+| ------------------------------ | ------------------------------------------------------------------------------- |
+| `lib/weloop_flutter.dart`      | The public API: every exported symbol                                           |
+| `lib/src/weloop.dart`          | `Weloop`: the WebView, JWT sign-in, events, unread count, reset, file picker    |
+| `lib/src/weloop_panel.dart`    | The full-screen route that shows the WebView, back button and load failure view |
+| `lib/src/weloop_launcher.dart` | `WeloopLauncher`: the floating button with the unread badge                     |
+| `test/weloop_test.dart`        | Unit tests for the pure helpers and `handleMessage`                             |
+| `example/`                     | A runnable app and `tool/token_server.mjs`, a development JWT signer            |
+
+## Rules
+
+- **One WebView per `Weloop`.** The controller lives as long as the instance.
+  The panel route only attaches it, so closing the panel keeps the widget
+  loaded and the unread count live.
+- **Only the host page loads in the WebView.** `_onNavigationRequest`
+  opens any other page in the browser, and `_identify` checks the page before
+  it passes the token: a token must never reach another site.
+- **Sign in once per page load.** Each JWT is single use (`jti`), so call
+  `tokenProvider` on every load and never cache, store or log the token.
+- **No user-facing strings in the package.** Apps pass their own text, as
+  `WeloopLauncher.tooltip` does, so the package needs no translations.
+- **Debug-only diagnostics.** Console forwarding and WebView inspection stay
+  behind `kDebugMode`.
+- **Never name a JavaScript channel `weloop`.** WebViews install channels as
+  `window.<name>`, which would replace the widget's `weloop` function.
+- **Only Dart.** No platform code: the package relies on `webview_flutter` and
+  `file_selector` for everything native.
+- **Keep the public API small.** Export new symbols from
+  `lib/weloop_flutter.dart` only when an app needs them, with a doc comment.
+
+## Commands
+
+```sh
+flutter pub get
+dart format .
+flutter analyze
+flutter test
+flutter pub publish --dry-run
+```
+
+CI (`.github/workflows/ci.yml`) runs the format check, analyze, tests and
+`pana`. Run the same before you push.
+
+To test on a device, follow `example/README.md`. On an Android emulator,
+forward the token server with `adb reverse tcp:8787 tcp:8787`. To test a
+snippet change before it is deployed, serve the built `widget.js` and
+`host.html` locally and pass `--dart-define=WELOOP_SCRIPT_ORIGIN=<origin>`.
+
+Post test feedback only into a project made for testing.
+
+## Releases
+
+1. Bump `version` in `pubspec.yaml` with semantic versioning. A breaking
+   change to the public API needs a new major version (a new minor version
+   before 1.0).
+2. Add the version's entry at the top of `CHANGELOG.md`, written for app
+   developers.
+3. Merge to `main`, then push the tag `v<version>`. The publish workflow
+   (`.github/workflows/publish.yml`) publishes to pub.dev through GitHub OIDC,
+   in the `pub.dev` environment.
+
+GitHub Actions are pinned to commit SHAs. Dependabot updates them weekly; do
+not replace a SHA with a tag.
+
+## Writing style
+
+- Comments explain why, not what.
+- Docs use U.S. English, sentence case headings, and "sign in", not "log in".
+- Commit subjects are short and imperative, for example
+  `Add a sign-out button to the example`.
