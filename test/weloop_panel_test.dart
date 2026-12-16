@@ -1,7 +1,9 @@
 import 'dart:async';
 
 // The app's library, on purpose: the package must work in an app that uses
-// `flutter/material.dart` and in one that uses `material_ui`.
+// `flutter/material.dart` and in one that uses `material_ui`. Flutter 3.50
+// deprecates the first, and apps still use it.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:webview_flutter/webview_flutter.dart' show WebViewWidget;
