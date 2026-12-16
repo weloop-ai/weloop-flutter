@@ -125,6 +125,6 @@ void main() {
     weloop.handleMessage('{"event":"unread","payload":{"count":2}}');
     await tester.pump();
     expect(find.text('2'), findsOneWidget);
-    expect(find.byTooltip('Feedback'), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('Feedback')), findsOneWidget);
   });
 }

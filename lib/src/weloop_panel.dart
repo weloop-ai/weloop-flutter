@@ -1,27 +1,59 @@
 import 'dart:async';
+import 'dart:math' as math;
 
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import 'weloop.dart';
 
+/// What the panel shows over the WebView.
+enum WeloopPanelState {
+  /// The widget is loading or signing the user in: a progress indicator.
+  loading,
+
+  /// The widget is usable: nothing covers it.
+  ready,
+
+  /// The widget could not load: an icon.
+  failed,
+}
+
 /// The full-screen route that shows the widget's WebView.
 ///
 /// It pops itself when the widget closes, and calls [onDismissed] when the
-/// user leaves it another way (back button, swipe) so the widget closes too.
+/// user leaves it another way (back button, the panel's own close button) so
+/// the widget closes too.
+///
+/// Built with `widgets.dart` only. The app can use `flutter/material.dart`,
+/// `material_ui` or neither, and a theme or localizations lookup would fail
+/// in the apps that use another library than the package.
 Route<void> weloopPanelRoute({
-  required WebViewController controller,
+  required Future<WebViewController> controller,
+  required ValueListenable<WeloopPanelState> state,
   required Stream<WeloopEvent> events,
-  required bool hasLoadFailed,
+  required String closeLabel,
+  required Color? backgroundColor,
   required VoidCallback onDismissed,
 }) {
-  return MaterialPageRoute<void>(
+  return PageRouteBuilder<void>(
     fullscreenDialog: true,
-    builder: (_) => _WeloopPanel(
+    transitionDuration: const Duration(milliseconds: 300),
+    reverseTransitionDuration: const Duration(milliseconds: 250),
+    pageBuilder: (_, _, _) => _WeloopPanel(
       controller: controller,
+      state: state,
       events: events,
-      hasLoadFailed: hasLoadFailed,
+      closeLabel: closeLabel,
+      backgroundColor: backgroundColor,
       onDismissed: onDismissed,
+    ),
+    transitionsBuilder: (_, animation, _, child) => SlideTransition(
+      position: Tween<Offset>(
+        begin: const Offset(0, 1),
+        end: Offset.zero,
+      ).animate(CurvedAnimation(parent: animation, curve: Curves.easeOutCubic)),
+      child: child,
     ),
   );
 }
@@ -29,14 +61,18 @@ Route<void> weloopPanelRoute({
 class _WeloopPanel extends StatefulWidget {
   const _WeloopPanel({
     required this.controller,
+    required this.state,
     required this.events,
-    required this.hasLoadFailed,
+    required this.closeLabel,
+    required this.backgroundColor,
     required this.onDismissed,
   });
 
-  final WebViewController controller;
+  final Future<WebViewController> controller;
+  final ValueListenable<WeloopPanelState> state;
   final Stream<WeloopEvent> events;
-  final bool hasLoadFailed;
+  final String closeLabel;
+  final Color? backgroundColor;
   final VoidCallback onDismissed;
 
   @override
@@ -70,44 +106,200 @@ class _WeloopPanelState extends State<_WeloopPanel> {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = MediaQuery.platformBrightnessOf(context) == Brightness.dark;
+    final background =
+        widget.backgroundColor ??
+        (isDark ? const Color(0xFF14141F) : const Color(0xFFFFFFFF));
+    final foreground = background.computeLuminance() < 0.5
+        ? const Color(0xFFFFFFFF)
+        : const Color(0xFF14141F);
     return PopScope<void>(
       onPopInvokedWithResult: (didPop, _) {
         if (didPop && !_isClosedByWidget) {
           widget.onDismissed();
         }
       },
-      child: Scaffold(
-        backgroundColor: Theme.of(context).colorScheme.surface,
-        body: SafeArea(
-          child: widget.hasLoadFailed
-              ? const _LoadFailed()
-              : WebViewWidget(controller: widget.controller),
+      child: ColoredBox(
+        color: background,
+        child: Padding(
+          // Keeps the message box above the keyboard.
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.viewInsetsOf(context).bottom,
+          ),
+          child: SafeArea(
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                FutureBuilder<WebViewController>(
+                  future: widget.controller,
+                  builder: (_, snapshot) => switch (snapshot.data) {
+                    final controller? => WebViewWidget(controller: controller),
+                    null => const SizedBox.shrink(),
+                  },
+                ),
+                ValueListenableBuilder<WeloopPanelState>(
+                  valueListenable: widget.state,
+                  builder: (context, state, _) =>
+                      state == WeloopPanelState.ready
+                      ? const SizedBox.shrink()
+                      : _Cover(
+                          hasFailed: state == WeloopPanelState.failed,
+                          background: background,
+                          foreground: foreground,
+                          closeLabel: widget.closeLabel,
+                          onClose: () => Navigator.of(context).maybePop(),
+                        ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
   }
 }
 
-// The page could not load, so the widget's own close button is missing:
-// offer one. No text, so the package ships no strings to translate.
-class _LoadFailed extends StatelessWidget {
-  const _LoadFailed();
+// Hides the page until the widget draws its own close button, and offers one
+// meanwhile: iOS has no back button, so without it the user is stuck.
+class _Cover extends StatelessWidget {
+  const _Cover({
+    required this.hasFailed,
+    required this.background,
+    required this.foreground,
+    required this.closeLabel,
+    required this.onClose,
+  });
+
+  final bool hasFailed;
+  final Color background;
+  final Color foreground;
+  final String closeLabel;
+  final VoidCallback onClose;
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
+    return ColoredBox(
+      color: background,
+      child: Stack(
         children: [
-          Icon(
-            Icons.cloud_off_outlined,
-            size: 48,
-            color: Theme.of(context).colorScheme.outline,
+          Center(
+            child: hasFailed
+                // `Icons.cloud_off_outlined`, without a Material import.
+                ? Icon(
+                    const IconData(0xef61, fontFamily: 'MaterialIcons'),
+                    size: 48,
+                    color: foreground.withValues(alpha: 0.5),
+                  )
+                : _Spinner(color: foreground.withValues(alpha: 0.5)),
           ),
-          const SizedBox(height: 16),
-          const CloseButton(),
+          PositionedDirectional(
+            top: 4,
+            end: 4,
+            child: Semantics(
+              button: true,
+              label: closeLabel,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: onClose,
+                child: CustomPaint(
+                  size: const Size.square(48),
+                  painter: _CrossPainter(foreground),
+                ),
+              ),
+            ),
+          ),
         ],
       ),
     );
   }
+}
+
+// Drawn rather than taken from an icon font, so the way out shows even in an
+// app that does not bundle MaterialIcons.
+class _CrossPainter extends CustomPainter {
+  const _CrossPainter(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 2
+      ..strokeCap = StrokeCap.round;
+    final center = size.center(Offset.zero);
+    const arm = 7.0;
+    canvas
+      ..drawLine(
+        center + const Offset(-arm, -arm),
+        center + const Offset(arm, arm),
+        paint,
+      )
+      ..drawLine(
+        center + const Offset(arm, -arm),
+        center + const Offset(-arm, arm),
+        paint,
+      );
+  }
+
+  @override
+  bool shouldRepaint(_CrossPainter oldDelegate) => oldDelegate.color != color;
+}
+
+class _Spinner extends StatefulWidget {
+  const _Spinner({required this.color});
+
+  final Color color;
+
+  @override
+  State<_Spinner> createState() => _SpinnerState();
+}
+
+class _SpinnerState extends State<_Spinner>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _turns = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 900),
+  )..repeat();
+
+  @override
+  void dispose() {
+    _turns.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return RotationTransition(
+      turns: _turns,
+      child: CustomPaint(
+        size: const Size.square(32),
+        painter: _ArcPainter(widget.color),
+      ),
+    );
+  }
+}
+
+class _ArcPainter extends CustomPainter {
+  const _ArcPainter(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawArc(
+      (Offset.zero & size).deflate(2),
+      0,
+      math.pi * 1.5,
+      false,
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3
+        ..strokeCap = StrokeCap.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_ArcPainter oldDelegate) => oldDelegate.color != color;
 }

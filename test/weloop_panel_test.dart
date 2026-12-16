@@ -1,0 +1,273 @@
+import 'dart:async';
+
+// The app's library, on purpose: the package must work in an app that uses
+// `flutter/material.dart` and in one that uses `material_ui`.
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:webview_flutter/webview_flutter.dart' show WebViewWidget;
+import 'package:webview_flutter_platform_interface/webview_flutter_platform_interface.dart'
+    show WebViewPlatform;
+import 'package:weloop_flutter/src/weloop.dart';
+import 'package:weloop_flutter/weloop_flutter.dart';
+
+import 'fake_webview.dart';
+
+void main() {
+  late FakeWebViewPlatform platform;
+  late Weloop weloop;
+  late List<Object> errors;
+  late Future<String> Function() provideToken;
+  var tokens = 0;
+
+  setUp(() {
+    platform = FakeWebViewPlatform();
+    WebViewPlatform.instance = platform;
+    tokens = 0;
+    errors = [];
+    provideToken = () async => 'token-${++tokens}';
+    weloop = Weloop(projectId: 'p', tokenProvider: () => provideToken());
+    weloop.events.listen((_) {}, onError: errors.add);
+  });
+
+  tearDown(() => weloop.dispose());
+
+  Finder closeButton() => find.bySemanticsLabel('Close');
+
+  Future<void> pumpApp(WidgetTester tester, {Widget? home}) =>
+      tester.pumpWidget(
+        MaterialApp(
+          home:
+              home ??
+              Scaffold(
+                floatingActionButton: WeloopLauncher(
+                  weloop: weloop,
+                  tooltip: 'Feedback',
+                ),
+              ),
+        ),
+      );
+
+  // `pumpAndSettle` never ends while the progress indicator turns.
+  Future<void> settle(WidgetTester tester) async {
+    for (var frame = 0; frame < 5; frame++) {
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+  }
+
+  Future<void> tapLauncher(WidgetTester tester) async {
+    await tester.tap(find.byType(WeloopLauncher));
+    await settle(tester);
+  }
+
+  testWidgets('opens the widget signed in, with nothing over it', (
+    tester,
+  ) async {
+    await pumpApp(tester);
+    await tapLauncher(tester);
+    final controller = platform.controller;
+    expect(find.byType(WebViewWidget), findsOneWidget);
+    expect(closeButton(), findsNothing);
+    expect(controller.scripts.map((script) => script.split('"')[1]), [
+      'identify',
+      'open',
+    ]);
+    controller.post('close');
+    await settle(tester);
+    expect(weloop.isOpen, isFalse);
+    expect(find.byType(WebViewWidget), findsNothing);
+    expect(tokens, 1);
+    expect(errors, isEmpty);
+  });
+
+  testWidgets('opens at once on a slow load, and can be left', (tester) async {
+    platform.page = FakePage.hangs;
+    await pumpApp(tester);
+    await tapLauncher(tester);
+    expect(weloop.isOpen, isTrue);
+    await tester.tap(closeButton());
+    await settle(tester);
+    expect(weloop.isOpen, isFalse);
+    expect(closeButton(), findsNothing);
+    await tester.pump(loadTimeout); // Lets the timer end.
+  });
+
+  testWidgets('a slow token does not hold the panel back', (tester) async {
+    final token = Completer<String>();
+    provideToken = () => token.future;
+    await pumpApp(tester);
+    await tapLauncher(tester);
+    expect(closeButton(), findsOneWidget);
+    token.complete('late');
+    await settle(tester);
+    expect(closeButton(), findsNothing);
+    expect(platform.controller.calls('open'), hasLength(1));
+  });
+
+  testWidgets('does not open the widget after the user left', (tester) async {
+    final token = Completer<String>();
+    provideToken = () => token.future;
+    await pumpApp(tester);
+    await tapLauncher(tester);
+    await tester.tap(closeButton());
+    await settle(tester);
+    token.complete('late');
+    await settle(tester);
+    expect(platform.controller.calls('open'), isEmpty);
+  });
+
+  for (final page in [FakePage.networkError, FakePage.httpError]) {
+    testWidgets('loads again after a failure: ${page.name}', (tester) async {
+      platform.page = page;
+      await pumpApp(tester);
+      await weloop.start();
+      await tester.pump(); // Delivers the stream's error.
+      expect(errors, hasLength(1));
+
+      await tapLauncher(tester);
+      expect(errors, hasLength(2));
+      expect(tester.takeException(), isNull);
+      await tester.tap(closeButton());
+      await settle(tester);
+      expect(weloop.isOpen, isFalse);
+
+      platform.page = FakePage.widget;
+      await tapLauncher(tester);
+      expect(closeButton(), findsNothing);
+      expect(platform.controller.loads, 3);
+      expect(platform.controller.calls('open'), hasLength(1));
+    });
+  }
+
+  for (final page in [FakePage.hangs, FakePage.widgetBlocked]) {
+    testWidgets('gives up after the timeout: ${page.name}', (tester) async {
+      platform.page = page;
+      await pumpApp(tester);
+      await tapLauncher(tester);
+      await tester.pump(loadTimeout);
+      expect(errors, [isA<TimeoutException>()]);
+      expect(closeButton(), findsOneWidget);
+
+      // Opening again while the failure shows tries again too.
+      platform.page = FakePage.widget;
+      unawaited(weloop.open(tester.element(find.byType(WebViewWidget))));
+      await settle(tester);
+      expect(closeButton(), findsNothing);
+    });
+  }
+
+  testWidgets('signs in again on the next open after a token failure', (
+    tester,
+  ) async {
+    final working = provideToken;
+    provideToken = () async => throw StateError('offline');
+    await pumpApp(tester);
+    await weloop.start();
+    expect(errors, hasLength(1));
+    expect(platform.controller.calls('identify'), isEmpty);
+
+    provideToken = working;
+    await tapLauncher(tester);
+    expect(platform.controller.calls('identify'), hasLength(1));
+    expect(platform.controller.loads, 1);
+    platform.controller.post('close');
+    await settle(tester);
+    await tapLauncher(tester);
+    expect(tokens, 1, reason: 'a signed-in user needs no other token');
+  });
+
+  testWidgets('gives up on a token that never comes', (tester) async {
+    provideToken = () => Completer<String>().future;
+    await pumpApp(tester);
+    await tapLauncher(tester);
+    await tester.pump(tokenTimeout);
+    await settle(tester);
+    expect(errors, [isA<TimeoutException>()]);
+    expect(closeButton(), findsNothing);
+    expect(platform.controller.calls('open'), hasLength(1));
+  });
+
+  testWidgets('signs in again when the page reloads on its own', (
+    tester,
+  ) async {
+    await pumpApp(tester);
+    await weloop.start();
+    platform.controller
+      ..restart()
+      ..post('ready');
+    await settle(tester);
+    expect(platform.controller.calls('identify'), hasLength(2));
+    expect(tokens, 2);
+  });
+
+  testWidgets('a crashed page can be left, then loads again', (tester) async {
+    await pumpApp(tester);
+    await tapLauncher(tester);
+    platform.controller.failMainFrame(errorCode: 2);
+    await settle(tester);
+    await tester.tap(closeButton());
+    await settle(tester);
+    await tapLauncher(tester);
+    expect(closeButton(), findsNothing);
+    expect(platform.controller.loads, 2);
+  });
+
+  testWidgets('ignores the "cancelled" error of a replaced load', (
+    tester,
+  ) async {
+    await pumpApp(tester);
+    await weloop.start();
+    platform.controller.failMainFrame(errorCode: -999);
+    expect(errors, isEmpty);
+  });
+
+  testWidgets('covers the tab bar of an app with one navigator per tab', (
+    tester,
+  ) async {
+    await pumpApp(
+      tester,
+      home: Scaffold(
+        bottomNavigationBar: const SizedBox(height: 60, child: Text('Tabs')),
+        body: Navigator(
+          onGenerateRoute: (_) => MaterialPageRoute<void>(
+            builder: (_) => Center(
+              child: WeloopLauncher(weloop: weloop, tooltip: 'Feedback'),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Tabs').hitTestable(), findsOneWidget);
+    await tapLauncher(tester);
+    expect(find.text('Tabs').hitTestable(), findsNothing);
+  });
+
+  testWidgets('close leaves a panel whose page never loaded', (tester) async {
+    platform.page = FakePage.hangs;
+    await pumpApp(tester);
+    await tapLauncher(tester);
+    await weloop.close();
+    await settle(tester);
+    expect(weloop.isOpen, isFalse);
+    expect(closeButton(), findsNothing);
+    await tester.pump(loadTimeout); // Lets the timer end.
+  });
+
+  testWidgets('the back button closes the widget too', (tester) async {
+    await pumpApp(tester);
+    await tapLauncher(tester);
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+    expect(weloop.isOpen, isFalse);
+    expect(platform.controller.calls('close'), hasLength(1));
+  });
+
+  testWidgets('reset then start signs in on a new page', (tester) async {
+    await pumpApp(tester);
+    await weloop.start();
+    await weloop.reset();
+    await weloop.start();
+    expect(platform.controllers, hasLength(2));
+    expect(tokens, 2);
+    expect(errors, isEmpty);
+  });
+}
