@@ -49,6 +49,8 @@
 	</dict>
 	<key>NSCameraUsageDescription</key>
 	<string>Take a photo to attach to your feedback.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Record the sound of a video you attach to your feedback.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Choose a photo to attach to your feedback.</string>
 	<key>NSAppTransportSecurity</key>

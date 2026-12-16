@@ -28,9 +28,10 @@ so the contract only grows: never rename or remove an event.
 | ------------------------------ | ------------------------------------------------------------------------------- |
 | `lib/weloop_flutter.dart`      | The public API: every exported symbol                                           |
 | `lib/src/weloop.dart`          | `Weloop`: the WebView, JWT sign-in, events, unread count, reset, file picker    |
-| `lib/src/weloop_panel.dart`    | The full-screen route that shows the WebView, back button and load failure view |
+| `lib/src/weloop_panel.dart`    | The full-screen route that shows the WebView, back button, loading and failure cover |
 | `lib/src/weloop_launcher.dart` | `WeloopLauncher`: the floating button with the unread badge                     |
 | `test/weloop_test.dart`        | Unit tests for the pure helpers and `handleMessage`                             |
+| `test/weloop_panel_test.dart`  | Behavior tests: loading, failures, sign-in, navigation, on `fake_webview.dart`   |
 | `example/`                     | A runnable app and `tool/token_server.mjs`, a development JWT signer            |
 
 ## Rules
@@ -43,8 +44,14 @@ so the contract only grows: never rename or remove an event.
   it passes the token: a token must never reach another site.
 - **Sign in once per page load.** Each JWT is single use (`jti`), so call
   `tokenProvider` on every load and never cache, store or log the token.
-- **No user-facing strings in the package.** Apps pass their own text, as
-  `WeloopLauncher.tooltip` does, so the package needs no translations.
+- **No visible strings in the package.** Apps pass their own text, as
+  `WeloopLauncher.tooltip` and `Weloop.closeLabel` do, so the package needs no
+  translations.
+- **Only `widgets.dart` in `lib/`.** Apps use `flutter/material.dart` or
+  `material_ui`, whose themes and localizations are distinct types. A lookup in
+  one fails in an app that uses the other.
+- **A way out at all times.** iOS has no back button: until the widget reports
+  `ready` and `open`, the panel shows its own close button.
 - **Debug-only diagnostics.** Console forwarding and WebView inspection stay
   behind `kDebugMode`.
 - **Never name a JavaScript channel `weloop`.** WebViews install channels as

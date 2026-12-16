@@ -104,9 +104,35 @@ weloop.open(
 );
 ```
 
-The widget opens full screen and closes with its own close button or the
-Android back button. `open` completes when it closes. Links to other sites,
+The widget opens full screen, over your whole app, and closes with its own
+close button or the Android back button. Until the widget is open, the panel shows a
+progress indicator and a close button. `open` completes when it closes. Links to other sites,
 such as a link in a news post, open in the user's browser.
+
+The panel takes its few texts and colors from you, not from your theme:
+
+```dart
+Weloop(
+  projectId: '<PROJECT_ID>',
+  tokenProvider: fetchToken,
+  closeLabel: 'Fermer', // Read by screen readers. Defaults to 'Close'.
+  backgroundColor: const Color(0xFFFFFFFF), // Defaults to white or dark.
+);
+
+WeloopLauncher(
+  weloop: weloop,
+  tooltip: 'Feedback',
+  backgroundColor: Theme.of(context).colorScheme.primary,
+  foregroundColor: Theme.of(context).colorScheme.onPrimary,
+);
+```
+
+## Network failures
+
+When the page cannot load within 30 seconds, or `tokenProvider` throws or takes
+more than 15 seconds, `events` reports an error. The next `start` or `open`
+tries again. To recover before the user opens the widget, call `start()` when
+your app is back online.
 
 ## Unread replies
 
@@ -162,8 +188,10 @@ weloop.events.listen(
 | `submit` | Weloop saved a new piece of feedback                     | `{ feedbackId, kind }` |
 | `unread` | The number of conversations with an unread reply changes | `{ count }`            |
 
-The stream reports an error when `tokenProvider` throws or the page cannot
-load. The widget then stays usable signed out.
+The stream reports an error when `tokenProvider` fails, the page cannot load or
+a call to the widget fails. After a failed sign-in the widget stays usable
+signed out. A token that Weloop refuses is not reported here: see the section
+called "Troubleshooting".
 
 ## Sign-in attributes
 
@@ -183,11 +211,13 @@ Android, in `android/app/src/main/AndroidManifest.xml`:
 ```
 
 iOS, in `ios/Runner/Info.plist`. The widget's file picker offers to take a
-photo, and iOS stops the app when these keys are missing:
+photo or a video, and iOS stops the app when these keys are missing:
 
 ```xml
 <key>NSCameraUsageDescription</key>
 <string>Take a photo to attach to your feedback.</string>
+<key>NSMicrophoneUsageDescription</key>
+<string>Record the sound of a video you attach to your feedback.</string>
 <key>NSPhotoLibraryUsageDescription</key>
 <string>Choose a photo to attach to your feedback.</string>
 ```
@@ -234,7 +264,9 @@ Safari **Develop** menu, in the console of the widget frame.
 | `WIDGET_JWT_EMAIL_NOT_IN_ORGANIZATION` | The email belongs to a Weloop account in another organization: contact Weloop            |
 | `AUTH_METHOD_DISABLED`                 | JWT sign-in is not turned on for the project: contact Weloop                             |
 
-A 404 on `host.html` means the project ID is wrong.
+When the panel shows its failure icon after 30 seconds on a working network,
+check the project ID first, then that the network allows `js.weloop.ai` and
+`widget.weloop.ai`.
 
 ## Example
 
