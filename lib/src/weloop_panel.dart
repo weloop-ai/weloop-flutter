@@ -9,10 +9,11 @@ import 'weloop.dart';
 
 /// What the panel shows over the WebView.
 enum WeloopPanelState {
-  /// The widget is loading or signing the user in: a progress indicator.
+  /// The widget is loading, signing the user in or opening: a progress
+  /// indicator.
   loading,
 
-  /// The widget is usable: nothing covers it.
+  /// The widget is open: nothing covers it.
   ready,
 
   /// The widget could not load: an icon.

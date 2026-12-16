@@ -1,11 +1,12 @@
 ## 0.2.0
 
 - `open` shows the panel at once, with a progress indicator and a close button
-  until the widget is ready. The close button also shows when the widget cannot
+  until the widget is open. The close button also shows when the widget cannot
   load, so iOS users always have a way out.
 - A failed load no longer lasts until `reset()`: the next `start` or `open`
   loads the page again. A load that takes more than 30 seconds counts as
-  failed, and so does an HTTP error page.
+  failed, and so does an HTTP error page. Opening the panel again after 10
+  seconds starts a stuck load over.
 - When `tokenProvider` fails or takes more than 15 seconds, the next `start` or
   `open` asks for a new token.
 - The panel opens on the root navigator, over the tab bar of an app with one

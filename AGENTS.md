@@ -51,7 +51,7 @@ so the contract only grows: never rename or remove an event.
   `material_ui`, whose themes and localizations are distinct types. A lookup in
   one fails in an app that uses the other.
 - **A way out at all times.** iOS has no back button: until the widget reports
-  `ready`, the panel shows its own close button.
+  `ready` and `open`, the panel shows its own close button.
 - **Debug-only diagnostics.** Console forwarding and WebView inspection stay
   behind `kDebugMode`.
 - **Never name a JavaScript channel `weloop`.** WebViews install channels as

@@ -91,6 +91,19 @@ void main() {
     await tester.pump(loadTimeout); // Lets the timer end.
   });
 
+  testWidgets('can be left while a loaded widget is slow to open', (
+    tester,
+  ) async {
+    await pumpApp(tester);
+    await weloop.start();
+    platform.controller.opensAtOnce = false;
+    await tapLauncher(tester);
+    expect(closeButton(), findsOneWidget);
+    platform.controller.post('open');
+    await settle(tester);
+    expect(closeButton(), findsNothing);
+  });
+
   testWidgets('a slow token does not hold the panel back', (tester) async {
     final token = Completer<String>();
     provideToken = () => token.future;
@@ -154,6 +167,21 @@ void main() {
       expect(closeButton(), findsNothing);
     });
   }
+
+  testWidgets('coming back to a stuck load starts it over', (tester) async {
+    platform.page = FakePage.widgetBlocked;
+    await pumpApp(tester);
+    await tapLauncher(tester);
+    await tester.tap(closeButton());
+    await tester.pump(stuckLoadDelay);
+    await settle(tester);
+
+    platform.page = FakePage.widget;
+    await tapLauncher(tester);
+    expect(closeButton(), findsNothing);
+    expect(platform.controller.loads, 2);
+    expect(errors, isEmpty);
+  });
 
   testWidgets('signs in again on the next open after a token failure', (
     tester,

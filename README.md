@@ -105,7 +105,7 @@ weloop.open(
 ```
 
 The widget opens full screen, over your whole app, and closes with its own
-close button or the Android back button. Until it is ready, the panel shows a
+close button or the Android back button. Until the widget is open, the panel shows a
 progress indicator and a close button. `open` completes when it closes. Links to other sites,
 such as a link in a news post, open in the user's browser.
 
@@ -264,7 +264,9 @@ Safari **Develop** menu, in the console of the widget frame.
 | `WIDGET_JWT_EMAIL_NOT_IN_ORGANIZATION` | The email belongs to a Weloop account in another organization: contact Weloop            |
 | `AUTH_METHOD_DISABLED`                 | JWT sign-in is not turned on for the project: contact Weloop                             |
 
-A 404 on `host.html` means the project ID is wrong.
+When the panel shows its failure icon after 30 seconds on a working network,
+check the project ID first, then that the network allows `js.weloop.ai` and
+`widget.weloop.ai`.
 
 ## Example
 

@@ -29,6 +29,10 @@ const String weloopChannelName = 'WeloopNative';
 @visibleForTesting
 const Duration loadTimeout = Duration(seconds: 30);
 
+/// How long a load can go on before a new [Weloop.open] starts it over.
+@visibleForTesting
+const Duration stuckLoadDelay = Duration(seconds: 10);
+
 /// How long the app's token provider has to answer.
 @visibleForTesting
 const Duration tokenTimeout = Duration(seconds: 15);
@@ -186,6 +190,12 @@ class Weloop {
     // one would leave the tab bar over the panel, and a tab change would hide
     // the panel while it is still open.
     final navigator = Navigator.of(context, rootNavigator: true);
+    // A phone that lost its network can hold a cached page whose widget never
+    // answers. The user who comes back expects a new try, not the end of the
+    // first one's timeout.
+    if (_load case final load? when load.isStuck) {
+      load.fail();
+    }
     // Starts the load first, so the panel never shows the last failure.
     final loaded = _ensureLoaded(shouldSignIn: true);
     late final Route<void> route;
@@ -313,10 +323,15 @@ class Weloop {
     )) {
       _unreadCount.value = count.toInt();
     }
-    if (event.name == 'ready') {
-      _load?.markReady();
-      _updatePanelState();
+    switch (event.name) {
+      case 'ready':
+        _load?.markReady();
+      case 'open':
+        _load?.isOpen = true;
+      case 'close':
+        _load?.isOpen = false;
     }
+    _updatePanelState();
     _events.add(event);
   }
 
@@ -404,7 +419,14 @@ class Weloop {
     final load = _load;
     _panelState.value = switch (load) {
       _PageLoad(hasFailed: true) => WeloopPanelState.failed,
-      _PageLoad(isUsable: true, isReady: true, identifying: null) =>
+      // `ready` alone is not enough: the widget loads behind the app, and
+      // the page stays blank until it opens.
+      _PageLoad(
+        isUsable: true,
+        isReady: true,
+        isOpen: true,
+        identifying: null,
+      ) =>
         WeloopPanelState.ready,
       _ => WeloopPanelState.loading,
     };
@@ -623,11 +645,18 @@ class Weloop {
 class _PageLoad {
   final Completer<void> _settled = Completer<void>();
   Timer? _timer;
+  Timer? _stuckTimer;
+
+  /// The widget has not reported `ready` after [stuckLoadDelay].
+  bool isStuck = false;
 
   /// The page reported that it finished loading, whatever it holds.
   bool hasFinished = false;
   bool hasFailed = false;
   bool isReady = false;
+
+  /// The widget is on screen, with its own close button.
+  bool isOpen = false;
 
   /// A token was handed to the widget.
   bool isIdentified = false;
@@ -642,12 +671,20 @@ class _PageLoad {
 
   bool get isUsable => isSettled && !hasFailed;
 
-  void startTimer(Duration timeout, void Function() onTimeout) =>
-      _timer = Timer(timeout, onTimeout);
+  void startTimer(Duration timeout, void Function() onTimeout) {
+    _timer = Timer(timeout, onTimeout);
+    _stuckTimer = Timer(stuckLoadDelay, () => isStuck = true);
+  }
 
   void markReady() {
     isReady = true;
+    isStuck = false;
+    _cancelTimers();
+  }
+
+  void _cancelTimers() {
     _timer?.cancel();
+    _stuckTimer?.cancel();
   }
 
   void settle() {
@@ -662,7 +699,7 @@ class _PageLoad {
   }
 
   void end() {
-    _timer?.cancel();
+    _cancelTimers();
     settle();
   }
 }

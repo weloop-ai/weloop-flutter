@@ -57,6 +57,9 @@ class FakeWebViewController extends PlatformWebViewController {
   final FakeWebViewPlatform _platform;
   final List<String> scripts = [];
   int loads = 0;
+
+  /// Whether the widget answers `open` at once. A slow phone takes seconds.
+  bool opensAtOnce = true;
   String? _url;
   bool _hasWidgetApi = false;
   late FakeNavigationDelegate _delegate;
@@ -115,6 +118,9 @@ class FakeWebViewController extends PlatformWebViewController {
       throw StateError("Can't find variable: weloop");
     }
     scripts.add(javaScript);
+    if (javaScript.startsWith('weloop("open"') && opensAtOnce) {
+      post('open');
+    }
     if (javaScript == 'weloop("close");') {
       post('close');
     }
