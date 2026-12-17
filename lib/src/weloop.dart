@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -24,6 +24,10 @@ typedef WeloopTokenProvider = Future<String> Function();
 /// would replace the widget's own API.
 @visibleForTesting
 const String weloopChannelName = 'WeloopNative';
+
+/// The Android file picker, in `WeloopPlugin.kt`.
+@visibleForTesting
+const MethodChannel filesChannel = MethodChannel('weloop_flutter/files');
 
 /// How long the page has to load and the widget to report `ready`.
 @visibleForTesting
@@ -634,23 +638,16 @@ class Weloop {
   /// each picked file.
   @visibleForTesting
   Future<List<String>> pickFiles(FileSelectorParams params) async {
-    final typeGroups = [
-      XTypeGroup(
-        label: 'files',
-        mimeTypes: params.acceptTypes.where((type) => type.isNotEmpty).toList(),
-      ),
-    ];
     try {
-      final files = params.mode == FileSelectorMode.openMultiple
-          ? await openFiles(acceptedTypeGroups: typeGroups)
-          : [?await openFile(acceptedTypeGroups: typeGroups)];
-      // file_selector copies each pick into the app cache; the WebView reads
-      // it back through a file URI.
-      return files.map((file) => Uri.file(file.path).toString()).toList();
+      final uris = await filesChannel.invokeListMethod<String>('pick', {
+        'types': params.acceptTypes.where((type) => type.isNotEmpty).toList(),
+        'multiple': params.mode == FileSelectorMode.openMultiple,
+        'camera': params.isCaptureEnabled,
+      });
+      return uris ?? const [];
     } on Object catch (error, stackTrace) {
-      // Some files cannot be read, such as a remote one of unknown size. The
-      // WebView opens no other picker until this one answers, so a failure
-      // counts as no file picked.
+      // The WebView opens no other picker until this one answers, so a
+      // failure counts as no file picked.
       _addError(error, stackTrace);
       return const [];
     }

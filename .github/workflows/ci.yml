@@ -17,6 +17,9 @@ jobs:
       - run: dart format --output=none --set-exit-if-changed .
       - run: flutter analyze
       - run: flutter test
+      # Compiles the Kotlin file picker.
+      - run: flutter build apk --debug
+        working-directory: example
       - run: dart pub global activate pana
       # Fails under 140 of 160 pub points.
       - run: dart pub global run pana --exit-code-threshold 20 .
