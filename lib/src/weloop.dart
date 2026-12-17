@@ -227,6 +227,11 @@ class Weloop {
     Route<void> panel,
     Map<String, Object> options,
   ) async {
+    // `reset` removed the panel: loading again here would sign the user back
+    // in.
+    if (!identical(_panel, panel)) {
+      return;
+    }
     final controller = await _ensureLoaded(retries: false);
     // The user can leave the panel while the page loads.
     if (controller != null && identical(_panel, panel)) {
@@ -509,9 +514,10 @@ class Weloop {
     }
   }
 
-  // Hands a token to the widget, unless this load already has one.
+  // Hands a token to the widget, unless this load already has one or `reset`
+  // ended it: a signed-out app must not be asked for a token.
   Future<void> _identify(_PageLoad load, WebViewController controller) async {
-    if (load.isIdentified) {
+    if (load.isIdentified || !identical(load, _load)) {
       return;
     }
     final identifying = load.identifying ??= _requestIdentify(load, controller);
@@ -527,11 +533,10 @@ class Weloop {
   ) async {
     try {
       final token = await tokenProvider().timeout(tokenTimeout);
+      final url = await controller.currentUrl();
       // The page can change while the token is fetched: never hand the token
-      // to anything but the host page.
-      if (identical(load, _load) &&
-          !load.hasFailed &&
-          _isHostPage(await controller.currentUrl())) {
+      // to anything but the host page, nor after `reset`.
+      if (identical(load, _load) && !load.hasFailed && _isHostPage(url)) {
         await controller.runJavaScript(
           weloopCallScript('identify', [
             {'token': token},
@@ -617,7 +622,7 @@ class Weloop {
       await AndroidWebViewController.enableDebugging(kDebugMode);
       // Android WebView shows no file picker unless the app provides one.
       // Without it, adding an attachment in the widget does nothing.
-      await platform.setOnShowFileSelector(_pickFiles);
+      await platform.setOnShowFileSelector(pickFiles);
     }
     if (platform is WebKitWebViewController && kDebugMode) {
       // iOS 16.4+: lets Safari's Develop menu attach to the WebView.
@@ -625,19 +630,30 @@ class Weloop {
     }
   }
 
-  static Future<List<String>> _pickFiles(FileSelectorParams params) async {
+  /// Answers the file picker of the widget's page on Android, with the URI of
+  /// each picked file.
+  @visibleForTesting
+  Future<List<String>> pickFiles(FileSelectorParams params) async {
     final typeGroups = [
       XTypeGroup(
         label: 'files',
         mimeTypes: params.acceptTypes.where((type) => type.isNotEmpty).toList(),
       ),
     ];
-    final files = params.mode == FileSelectorMode.openMultiple
-        ? await openFiles(acceptedTypeGroups: typeGroups)
-        : [?await openFile(acceptedTypeGroups: typeGroups)];
-    // file_selector copies each pick into the app cache; the WebView reads
-    // it back through a file URI.
-    return files.map((file) => Uri.file(file.path).toString()).toList();
+    try {
+      final files = params.mode == FileSelectorMode.openMultiple
+          ? await openFiles(acceptedTypeGroups: typeGroups)
+          : [?await openFile(acceptedTypeGroups: typeGroups)];
+      // file_selector copies each pick into the app cache; the WebView reads
+      // it back through a file URI.
+      return files.map((file) => Uri.file(file.path).toString()).toList();
+    } on Object catch (error, stackTrace) {
+      // Some files cannot be read, such as a remote one of unknown size. The
+      // WebView opens no other picker until this one answers, so a failure
+      // counts as no file picked.
+      _addError(error, stackTrace);
+      return const [];
+    }
   }
 }
 

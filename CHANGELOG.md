@@ -13,6 +13,10 @@
   navigator per tab.
 - The package no longer depends on a Material library, so it works in apps that
   use `flutter/material.dart` and in apps that use `material_ui`.
+- `reset` during a load no longer asks `tokenProvider` for a token after
+  sign-out.
+- Android: a file that cannot be read is reported on `Weloop.events`, and the
+  file picker can be opened again.
 - New `Weloop.closeLabel` and `Weloop.backgroundColor`.
 - **Breaking:** `WeloopLauncher` no longer reads your theme. Pass
   `backgroundColor` and `foregroundColor` to match your app.
