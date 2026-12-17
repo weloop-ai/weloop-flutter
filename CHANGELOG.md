@@ -15,8 +15,11 @@
   use `flutter/material.dart` and in apps that use `material_ui`.
 - `reset` during a load no longer asks `tokenProvider` for a token after
   sign-out.
-- Android: a file that cannot be read is reported on `Weloop.events`, and the
-  file picker can be opened again.
+- Android: the file picker offers the camera, for a photo or a video.
+- Android: files stream to the widget. The app no longer runs out of memory on
+  a large video, and the package no longer depends on `file_selector`.
+- Android: a file picker that fails is reported on `Weloop.events` and can be
+  opened again.
 - New `Weloop.closeLabel` and `Weloop.backgroundColor`.
 - **Breaking:** `WeloopLauncher` no longer reads your theme. Pass
   `backgroundColor` and `foregroundColor` to match your app.

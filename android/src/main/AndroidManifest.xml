@@ -1,0 +1,15 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Lets the camera app write the photo or video it takes. A class of
+             its own, so it never clashes with a FileProvider of the app. -->
+        <provider
+            android:name=".WeloopFileProvider"
+            android:authorities="${applicationId}.weloop.captures"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/weloop_file_paths" />
+        </provider>
+    </application>
+</manifest>

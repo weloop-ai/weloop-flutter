@@ -32,6 +32,7 @@ so the contract only grows: never rename or remove an event.
 | `lib/src/weloop_launcher.dart` | `WeloopLauncher`: the floating button with the unread badge                     |
 | `test/weloop_test.dart`        | Unit tests for the pure helpers and `handleMessage`                             |
 | `test/weloop_panel_test.dart`  | Behavior tests: loading, failures, sign-in, navigation, on `fake_webview.dart`   |
+| `android/`                     | `WeloopPlugin.kt`: the Android file picker and camera, and its `FileProvider`    |
 | `example/`                     | A runnable app and `tool/token_server.mjs`, a development JWT signer            |
 
 ## Rules
@@ -56,8 +57,13 @@ so the contract only grows: never rename or remove an event.
   behind `kDebugMode`.
 - **Never name a JavaScript channel `weloop`.** WebViews install channels as
   `window.<name>`, which would replace the widget's `weloop` function.
-- **Only Dart.** No platform code: the package relies on `webview_flutter` and
-  `file_selector` for everything native.
+- **Platform code only for the Android file picker.** `WeloopPlugin.kt` exists
+  because `file_selector` reads each file into memory, which crashes the app on
+  a large video, and offers no camera. Everything else native comes from
+  `webview_flutter` and `url_launcher`.
+- **Never upload the app's own files.** The WebView reads any link the picker
+  returns, so `WeloopPlugin.kt` drops links to the app's own providers, except
+  the photo or video it asked for.
 - **Keep the public API small.** Export new symbols from
   `lib/weloop_flutter.dart` only when an app needs them, with a doc comment.
 
@@ -68,6 +74,8 @@ flutter pub get
 dart format .
 flutter analyze
 flutter test
+# The Android file picker, after one `flutter build apk` in `example/`:
+(cd example/android && ./gradlew :weloop_flutter:testDebugUnitTest)
 flutter pub publish --dry-run
 ```
 
