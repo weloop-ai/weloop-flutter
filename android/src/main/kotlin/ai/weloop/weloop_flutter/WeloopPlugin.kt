@@ -45,7 +45,7 @@ class WeloopPlugin :
     private var pick: Pick? = null
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
-        channel = MethodChannel(binding.binaryMessenger, "weloop_flutter/files")
+        channel = MethodChannel(binding.binaryMessenger, "ai.weloop.weloop_flutter/files")
         channel.setMethodCallHandler(this)
     }
 
@@ -93,8 +93,13 @@ class WeloopPlugin :
         )
         this.pick = pick
         // An app that declares the camera permission cannot open the camera
-        // app before the user grants it. Other apps need no permission.
-        if (pick.acceptsCamera && activity.isCameraDeclared() && !activity.isCameraGranted()) {
+        // app before the user grants it. Other apps need no permission. A user
+        // who refused once is not asked on every pick: they get the files.
+        if (pick.acceptsCamera &&
+            activity.isCameraDeclared() &&
+            !activity.isCameraGranted() &&
+            !activity.shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)
+        ) {
             activity.requestPermissions(arrayOf(Manifest.permission.CAMERA), CAMERA_REQUEST)
         } else {
             show(activity, pick)

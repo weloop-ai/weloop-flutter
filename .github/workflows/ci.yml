@@ -20,6 +20,9 @@ jobs:
       # Compiles the Kotlin file picker.
       - run: flutter build apk --debug
         working-directory: example
+      # After the build, which creates `gradlew`.
+      - run: ./gradlew :weloop_flutter:testDebugUnitTest
+        working-directory: example/android
       - run: dart pub global activate pana
       # Fails under 140 of 160 pub points.
       - run: dart pub global run pana --exit-code-threshold 20 .

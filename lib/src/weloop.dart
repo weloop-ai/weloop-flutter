@@ -27,7 +27,9 @@ const String weloopChannelName = 'WeloopNative';
 
 /// The Android file picker, in `WeloopPlugin.kt`.
 @visibleForTesting
-const MethodChannel filesChannel = MethodChannel('weloop_flutter/files');
+const MethodChannel filesChannel = MethodChannel(
+  'ai.weloop.weloop_flutter/files',
+);
 
 /// How long the page has to load and the widget to report `ready`.
 @visibleForTesting
@@ -624,6 +626,9 @@ class Weloop {
     if (platform is AndroidWebViewController) {
       // Debug builds only: lets chrome://inspect attach to the WebView.
       await AndroidWebViewController.enableDebugging(kDebugMode);
+      // Nothing here loads `file://` pages, and picked files are `content://`
+      // links. Android leaves this on for apps that target API 29 or lower.
+      await platform.setAllowFileAccess(false);
       // Android WebView shows no file picker unless the app provides one.
       // Without it, adding an attachment in the widget does nothing.
       await platform.setOnShowFileSelector(pickFiles);

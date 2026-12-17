@@ -74,6 +74,8 @@ flutter pub get
 dart format .
 flutter analyze
 flutter test
+# The Android file picker, after one `flutter build apk` in `example/`:
+(cd example/android && ./gradlew :weloop_flutter:testDebugUnitTest)
 flutter pub publish --dry-run
 ```
 

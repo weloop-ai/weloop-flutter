@@ -225,8 +225,8 @@ photo or a video, and iOS stops the app when these keys are missing:
 The package provides the Android file picker, which Android WebView lacks. It
 offers the camera next to the files, and needs no permission for it. If your
 app declares the `CAMERA` permission for its own use, Android requires the user
-to grant it first, so the picker asks for it. When the user refuses, the picker
-offers files only.
+to grant it first, so the picker asks for it once. When the user refuses, the
+picker offers files only.
 
 In debug builds the package sends the WebView console to the Flutter logs, and makes the
 WebView inspectable from `chrome://inspect` (Android) or the Safari **Develop**
