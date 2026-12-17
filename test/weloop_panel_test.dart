@@ -291,6 +291,47 @@ void main() {
     expect(platform.controller.calls('close'), hasLength(1));
   });
 
+  testWidgets('reset while the page loads asks for no new token', (
+    tester,
+  ) async {
+    platform.page = FakePage.hangs;
+    await pumpApp(tester);
+    await tapLauncher(tester);
+    platform.page = FakePage.widget;
+    await weloop.reset();
+    await settle(tester);
+    expect(weloop.isOpen, isFalse);
+    expect(platform.controllers, hasLength(1));
+    expect(tokens, 0);
+  });
+
+  testWidgets('reset while the token is fetched drops that token', (
+    tester,
+  ) async {
+    final slow = Completer<String>();
+    provideToken = () {
+      tokens++;
+      return slow.future;
+    };
+    await pumpApp(tester);
+    await tapLauncher(tester);
+    await weloop.reset();
+    slow.complete('signed-out-user');
+    await settle(tester);
+    expect(platform.controllers, hasLength(1));
+    expect(platform.controller.calls('identify'), isEmpty);
+    expect(tokens, 1);
+  });
+
+  testWidgets('reset right after start asks for no token', (tester) async {
+    final started = weloop.start();
+    final reset = weloop.reset();
+    await settle(tester);
+    await Future.wait([started, reset]);
+    expect(platform.controllers, hasLength(1));
+    expect(tokens, 0);
+  });
+
   testWidgets('reset then start signs in on a new page', (tester) async {
     await pumpApp(tester);
     await weloop.start();
