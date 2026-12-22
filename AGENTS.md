@@ -43,8 +43,10 @@ so the contract only grows: never rename or remove an event.
 - **Only the host page loads in the WebView.** `_onNavigationRequest`
   opens any other page in the browser, and `_identify` checks the page before
   it passes the token: a token must never reach another site.
-- **Sign in once per page load.** Each JWT is single use (`jti`), so call
-  `tokenProvider` on every load and never cache, store or log the token.
+- **One accepted token per page load.** Each JWT is single use (`jti`), so
+  call `tokenProvider` on every load. Ask it again only when no token signed
+  the user in: `tokenProvider` failed, the `identify` call failed, or the
+  widget posted `identify-error`. Never cache, store or log the token.
 - **No visible strings in the package.** Apps pass their own text, as
   `WeloopLauncher.tooltip` and `Weloop.closeLabel` do, so the package needs no
   translations.

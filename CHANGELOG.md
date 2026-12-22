@@ -1,3 +1,21 @@
+## Unreleased
+
+- When the user cannot be signed in, because Weloop refuses the token, gives
+  no session or cannot be reached, the next `start` or `open` asks
+  `tokenProvider` for a new token. The widget used to stay signed out until
+  `reset()`. The `identify-error` event still reports the failure on
+  `Weloop.events`. A widget already open stays on screen while the new token
+  comes.
+- Closing the panel no longer closes the app page below it. After the back
+  button or the panel's close button, the widget's `close` event popped the
+  page the app had shown before `open`. When the widget closes under a page
+  the app pushed over the panel, only the panel goes.
+- The Android back button goes back inside the widget instead of closing it:
+  it closes a dialog or returns to the previous screen, and closes the widget
+  from its first screen. Before the widget is open, the back button closes
+  the panel as before. It also closes the panel when the call to the widget
+  fails, or when an earlier call has hung for a second or more.
+
 ## 0.2.0
 
 - `open` shows the panel at once, with a progress indicator and a close button

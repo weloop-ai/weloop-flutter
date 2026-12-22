@@ -10,6 +10,7 @@ import 'package:webview_flutter/webview_flutter.dart' show WebViewWidget;
 import 'package:webview_flutter_platform_interface/webview_flutter_platform_interface.dart'
     show WebViewPlatform;
 import 'package:weloop_flutter/src/weloop.dart';
+import 'package:weloop_flutter/src/weloop_panel.dart' show stuckBackDelay;
 import 'package:weloop_flutter/weloop_flutter.dart';
 
 import 'fake_webview.dart';
@@ -58,6 +59,29 @@ void main() {
 
   Future<void> tapLauncher(WidgetTester tester) async {
     await tester.tap(find.byType(WeloopLauncher));
+    await settle(tester);
+  }
+
+  // An app page the user opened before the panel.
+  Finder pageBelow() => find.text('Details');
+
+  Future<void> pumpPushedPage(WidgetTester tester) async {
+    await pumpApp(tester, home: const SizedBox.shrink());
+    unawaited(
+      tester
+          .state<NavigatorState>(find.byType(Navigator))
+          .push(
+            MaterialPageRoute<void>(
+              builder: (_) => Scaffold(
+                body: const Text('Details'),
+                floatingActionButton: WeloopLauncher(
+                  weloop: weloop,
+                  tooltip: 'Feedback',
+                ),
+              ),
+            ),
+          ),
+    );
     await settle(tester);
   }
 
@@ -216,6 +240,107 @@ void main() {
     expect(platform.controller.calls('open'), hasLength(1));
   });
 
+  testWidgets('signs in again on the next start after a refused token', (
+    tester,
+  ) async {
+    final events = <WeloopEvent>[];
+    weloop.events.listen(events.add);
+    await pumpApp(tester);
+    await weloop.start();
+    platform.controller.post('identify-error', tokenRefused);
+    await tester.pump();
+    expect(events.last, const WeloopEvent('identify-error', tokenRefused));
+    expect(errors, isEmpty);
+
+    await weloop.start();
+    expect(platform.controller.calls('identify'), hasLength(2));
+    expect(platform.controller.loads, 1);
+    await weloop.start();
+    expect(tokens, 2, reason: 'a signed-in user needs no other token');
+  });
+
+  testWidgets('signs in again after a token refused during sign-in', (
+    tester,
+  ) async {
+    platform.refusesTokens = true;
+    await pumpApp(tester);
+    await weloop.start();
+    expect(tokens, 1);
+
+    platform.refusesTokens = false;
+    await weloop.start();
+    await weloop.start();
+    expect(tokens, 2);
+    expect(platform.controller.loads, 1);
+  });
+
+  testWidgets('signs in again when opened over a refused token', (
+    tester,
+  ) async {
+    await pumpApp(tester);
+    await tapLauncher(tester);
+    platform.controller.post('identify-error', tokenRefused);
+    await settle(tester);
+    expect(weloop.isOpen, isTrue);
+
+    unawaited(weloop.open(tester.element(find.byType(WebViewWidget))));
+    await settle(tester);
+    expect(tokens, 2);
+    expect(platform.controller.calls('identify'), hasLength(2));
+    expect(platform.controller.calls('open'), hasLength(2));
+    expect(closeButton(), findsNothing);
+  });
+
+  testWidgets('signs in again behind a widget already open', (tester) async {
+    await pumpApp(tester);
+    await tapLauncher(tester);
+    platform.controller.post('identify-error', tokenRefused);
+    await settle(tester);
+
+    final token = Completer<String>();
+    provideToken = () => token.future;
+    unawaited(weloop.start());
+    await settle(tester);
+    // Any event updates the panel while the token is awaited.
+    platform.controller.post('unread', {'count': 2});
+    await settle(tester);
+    expect(closeButton(), findsNothing, reason: 'the open widget stays usable');
+    expect(platform.controller.calls('identify'), hasLength(1));
+
+    token.complete('second');
+    await settle(tester);
+    expect(platform.controller.calls('identify'), hasLength(2));
+    expect(closeButton(), findsNothing);
+  });
+
+  testWidgets('signs in again after the identify call fails', (tester) async {
+    final started = weloop.start();
+    platform.controller.scriptError = StateError('The WebView is gone');
+    await started;
+    await tester.pump(); // Delivers the stream's error.
+    expect(errors, [isA<StateError>()]);
+    expect(tokens, 1);
+
+    platform.controller.scriptError = null;
+    await weloop.start();
+    expect(tokens, 2);
+    expect(platform.controller.calls('identify'), hasLength(1));
+    await weloop.start();
+    expect(tokens, 2, reason: 'a signed-in user needs no other token');
+  });
+
+  testWidgets('reset after a refused token signs in once on the new page', (
+    tester,
+  ) async {
+    await pumpApp(tester);
+    await weloop.start();
+    platform.controller.post('identify-error', tokenRefused);
+    await weloop.reset();
+    await weloop.start();
+    expect(platform.controllers, hasLength(2));
+    expect(tokens, 2);
+  });
+
   testWidgets('signs in again when the page reloads on its own', (
     tester,
   ) async {
@@ -282,13 +407,186 @@ void main() {
     await tester.pump(loadTimeout); // Lets the timer end.
   });
 
-  testWidgets('the back button closes the widget too', (tester) async {
-    await pumpApp(tester);
+  testWidgets('the back button goes back in the open widget', (tester) async {
+    await pumpPushedPage(tester);
+    await tapLauncher(tester);
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+    expect(platform.controller.calls('back'), hasLength(1));
+    expect(weloop.isOpen, isTrue);
+    expect(find.byType(WebViewWidget), findsOneWidget);
+
+    // Back on the widget's first screen.
+    platform.controller.post('close');
+    await settle(tester);
+    expect(weloop.isOpen, isFalse);
+    expect(platform.controller.calls('close'), isEmpty);
+    expect(pageBelow(), findsOneWidget);
+    expect(errors, isEmpty);
+  });
+
+  testWidgets('the back button leaves at once until the widget is open', (
+    tester,
+  ) async {
+    await pumpPushedPage(tester);
+    await weloop.start();
+    platform.controller.opensAtOnce = false;
     await tapLauncher(tester);
     await tester.binding.handlePopRoute();
     await settle(tester);
     expect(weloop.isOpen, isFalse);
+    expect(platform.controller.calls('back'), isEmpty);
     expect(platform.controller.calls('close'), hasLength(1));
+    expect(pageBelow(), findsOneWidget);
+  });
+
+  testWidgets('the back button leaves a widget that does not answer', (
+    tester,
+  ) async {
+    await pumpPushedPage(tester);
+    await tapLauncher(tester);
+    platform.controller.scriptError = StateError('The WebView is gone');
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+    expect(weloop.isOpen, isFalse);
+    expect(pageBelow(), findsOneWidget);
+    expect(errors.first, isA<StateError>());
+  });
+
+  testWidgets('a second back leaves a WebView that hangs', (tester) async {
+    await pumpPushedPage(tester);
+    await tapLauncher(tester);
+    final hold = platform.controller.hold = Completer<void>();
+    await tester.binding.handlePopRoute();
+    await tester.pump(stuckBackDelay);
+    expect(weloop.isOpen, isTrue);
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+    expect(weloop.isOpen, isFalse);
+    expect(platform.controller.calls('back'), hasLength(1));
+    expect(pageBelow(), findsOneWidget);
+
+    hold.complete();
+    await settle(tester);
+    expect(pageBelow(), findsOneWidget);
+  });
+
+  testWidgets('a quick second back on a slow WebView goes back again', (
+    tester,
+  ) async {
+    await pumpPushedPage(tester);
+    await tapLauncher(tester);
+    final hold = platform.controller.hold = Completer<void>();
+    await tester.binding.handlePopRoute();
+    await tester.pump(const Duration(milliseconds: 150));
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    expect(platform.controller.calls('back'), hasLength(2));
+    expect(weloop.isOpen, isTrue);
+
+    hold.complete();
+    await settle(tester);
+    expect(weloop.isOpen, isTrue);
+    expect(find.byType(WebViewWidget), findsOneWidget);
+    expect(errors, isEmpty);
+  });
+
+  testWidgets('a slow back that answered does not count as stuck', (
+    tester,
+  ) async {
+    await pumpPushedPage(tester);
+    await tapLauncher(tester);
+    final hold = platform.controller.hold = Completer<void>();
+    await tester.binding.handlePopRoute();
+    await tester.pump(const Duration(milliseconds: 1500));
+    hold.complete();
+    await tester.pump();
+
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+    expect(platform.controller.calls('back'), hasLength(2));
+    expect(weloop.isOpen, isTrue);
+    expect(find.byType(WebViewWidget), findsOneWidget);
+  });
+
+  testWidgets('the widget closing during a back call leaves no timer', (
+    tester,
+  ) async {
+    await pumpPushedPage(tester);
+    await tapLauncher(tester);
+    platform.controller.hold = Completer<void>();
+    await tester.binding.handlePopRoute();
+    await tester.pump(const Duration(milliseconds: 200));
+    platform.controller.post('close');
+    // Under `stuckBackDelay` in all: the back call's timer has not run.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(weloop.isOpen, isFalse);
+    expect(find.byType(WebViewWidget), findsNothing);
+    expect(pageBelow(), findsOneWidget);
+  });
+
+  testWidgets('the back button still goes back while signing in again', (
+    tester,
+  ) async {
+    await pumpApp(tester);
+    await tapLauncher(tester);
+    platform.controller.post('identify-error', tokenRefused);
+    await settle(tester);
+    final token = Completer<String>();
+    provideToken = () => token.future;
+    unawaited(weloop.start());
+    await settle(tester);
+
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+    expect(platform.controller.calls('back'), hasLength(1));
+    expect(weloop.isOpen, isTrue);
+
+    token.complete('second');
+    await settle(tester);
+    expect(platform.controller.calls('identify'), hasLength(2));
+    expect(weloop.isOpen, isTrue);
+  });
+
+  testWidgets('the widget closing leaves the page below', (tester) async {
+    await pumpPushedPage(tester);
+    await tapLauncher(tester);
+    platform.controller.post('close');
+    await settle(tester);
+    expect(weloop.isOpen, isFalse);
+    expect(pageBelow(), findsOneWidget);
+  });
+
+  testWidgets('the close button leaves the page below', (tester) async {
+    await pumpPushedPage(tester);
+    await weloop.start();
+    platform.controller.opensAtOnce = false;
+    await tapLauncher(tester);
+    await tester.tap(closeButton());
+    await settle(tester);
+    expect(weloop.isOpen, isFalse);
+    expect(platform.controller.calls('close'), hasLength(1));
+    expect(pageBelow(), findsOneWidget);
+  });
+
+  testWidgets('the widget closing under another route removes only the panel', (
+    tester,
+  ) async {
+    await pumpApp(tester);
+    await tapLauncher(tester);
+    unawaited(
+      tester
+          .state<NavigatorState>(find.byType(Navigator))
+          .push(MaterialPageRoute<void>(builder: (_) => const Text('Over'))),
+    );
+    await settle(tester);
+
+    platform.controller.post('close');
+    await settle(tester);
+    expect(weloop.isOpen, isFalse);
+    expect(find.byType(WebViewWidget), findsNothing);
+    expect(find.text('Over'), findsOneWidget);
   });
 
   testWidgets('reset while the page loads asks for no new token', (

@@ -7,6 +7,11 @@ import 'package:webview_flutter/webview_flutter.dart';
 
 import 'weloop.dart';
 
+/// How long a back call can wait for the widget before the next back leaves
+/// the panel.
+@visibleForTesting
+const Duration stuckBackDelay = Duration(seconds: 1);
+
 /// What the panel shows over the WebView.
 enum WeloopPanelState {
   /// The widget is loading, signing the user in or opening: a progress
@@ -26,6 +31,11 @@ enum WeloopPanelState {
 /// user leaves it another way (back button, the panel's own close button) so
 /// the widget closes too.
 ///
+/// While the widget is open, the back button calls [onBack] instead, which
+/// moves the widget back one step and completes with false when the call did
+/// not reach it. The widget closes itself from its first screen. A back while
+/// an earlier call has waited [stuckBackDelay] leaves the panel.
+///
 /// Built with `widgets.dart` only. The app can use `flutter/material.dart`,
 /// `material_ui` or neither, and a theme or localizations lookup would fail
 /// in the apps that use another library than the package.
@@ -36,6 +46,7 @@ Route<void> weloopPanelRoute({
   required String closeLabel,
   required Color? backgroundColor,
   required VoidCallback onDismissed,
+  required Future<bool> Function() onBack,
 }) {
   return PageRouteBuilder<void>(
     fullscreenDialog: true,
@@ -48,6 +59,7 @@ Route<void> weloopPanelRoute({
       closeLabel: closeLabel,
       backgroundColor: backgroundColor,
       onDismissed: onDismissed,
+      onBack: onBack,
     ),
     transitionsBuilder: (_, animation, _, child) => SlideTransition(
       position: Tween<Offset>(
@@ -67,6 +79,7 @@ class _WeloopPanel extends StatefulWidget {
     required this.closeLabel,
     required this.backgroundColor,
     required this.onDismissed,
+    required this.onBack,
   });
 
   final Future<WebViewController> controller;
@@ -75,6 +88,7 @@ class _WeloopPanel extends StatefulWidget {
   final String closeLabel;
   final Color? backgroundColor;
   final VoidCallback onDismissed;
+  final Future<bool> Function() onBack;
 
   @override
   State<_WeloopPanel> createState() => _WeloopPanelState();
@@ -84,6 +98,10 @@ class _WeloopPanelState extends State<_WeloopPanel> {
   StreamSubscription<WeloopEvent>? _subscription;
   bool _isClosedByWidget = false;
 
+  // One timer per back call that waits for the widget. A timer that has run
+  // marks a call that has waited [stuckBackDelay].
+  final Set<Timer> _backCalls = {};
+
   @override
   void initState() {
     super.initState();
@@ -91,7 +109,7 @@ class _WeloopPanelState extends State<_WeloopPanel> {
       (event) {
         if (event.name == 'close' && mounted) {
           _isClosedByWidget = true;
-          Navigator.of(context).maybePop();
+          _leave();
         }
       },
       // Errors are for the app's own listeners.
@@ -102,7 +120,55 @@ class _WeloopPanelState extends State<_WeloopPanel> {
   @override
   void dispose() {
     unawaited(_subscription?.cancel());
+    for (final call in _backCalls) {
+      call.cancel();
+    }
     super.dispose();
+  }
+
+  // Removes this panel and nothing else. The widget answers with `close` when
+  // the panel is already on its way out, after the back button or the close
+  // button: popping the navigator then would remove the app's page below.
+  // `pop`, not `maybePop`: `close` reaches here before the frame that lets
+  // the back button through again.
+  void _leave() {
+    final route = ModalRoute.of(context);
+    if (route == null || !route.isActive) {
+      return;
+    }
+    if (route.isCurrent) {
+      route.navigator!.pop();
+    } else {
+      route.navigator!.removeRoute(route);
+    }
+  }
+
+  void _onPopInvoked(bool didPop, void _) {
+    if (didPop) {
+      if (!_isClosedByWidget) {
+        widget.onDismissed();
+      }
+      return;
+    }
+    // A call that has waited that long means a WebView that no longer
+    // answers: the user must not wait for it. A quicker second back goes back
+    // one more step, as on a slow phone the user goes back two screens.
+    if (_backCalls.any((call) => !call.isActive)) {
+      _leave();
+      return;
+    }
+    unawaited(_goBack());
+  }
+
+  Future<void> _goBack() async {
+    final call = Timer(stuckBackDelay, () {});
+    _backCalls.add(call);
+    final wentBack = await widget.onBack();
+    call.cancel();
+    _backCalls.remove(call);
+    if (!wentBack && mounted) {
+      _leave();
+    }
   }
 
   @override
@@ -114,12 +180,16 @@ class _WeloopPanelState extends State<_WeloopPanel> {
     final foreground = background.computeLuminance() < 0.5
         ? const Color(0xFFFFFFFF)
         : const Color(0xFF14141F);
-    return PopScope<void>(
-      onPopInvokedWithResult: (didPop, _) {
-        if (didPop && !_isClosedByWidget) {
-          widget.onDismissed();
-        }
-      },
+    return ValueListenableBuilder<WeloopPanelState>(
+      valueListenable: widget.state,
+      builder: (_, state, child) => PopScope<void>(
+        // From `open` to `close` the back button belongs to the widget, as
+        // `host.html` asks: it closes a dialog or returns to the previous
+        // screen. Until then, it leaves at once, like the close button.
+        canPop: state != WeloopPanelState.ready,
+        onPopInvokedWithResult: _onPopInvoked,
+        child: child!,
+      ),
       child: ColoredBox(
         color: background,
         child: Padding(
@@ -148,7 +218,7 @@ class _WeloopPanelState extends State<_WeloopPanel> {
                           background: background,
                           foreground: foreground,
                           closeLabel: widget.closeLabel,
-                          onClose: () => Navigator.of(context).maybePop(),
+                          onClose: _leave,
                         ),
                 ),
               ],
