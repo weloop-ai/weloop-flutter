@@ -61,6 +61,29 @@ void main() {
     await settle(tester);
   }
 
+  // An app page the user opened before the panel.
+  Finder pageBelow() => find.text('Details');
+
+  Future<void> pumpPushedPage(WidgetTester tester) async {
+    await pumpApp(tester, home: const SizedBox.shrink());
+    unawaited(
+      tester
+          .state<NavigatorState>(find.byType(Navigator))
+          .push(
+            MaterialPageRoute<void>(
+              builder: (_) => Scaffold(
+                body: const Text('Details'),
+                floatingActionButton: WeloopLauncher(
+                  weloop: weloop,
+                  tooltip: 'Feedback',
+                ),
+              ),
+            ),
+          ),
+    );
+    await settle(tester);
+  }
+
   testWidgets('opens the widget signed in, with nothing over it', (
     tester,
   ) async {
@@ -390,6 +413,47 @@ void main() {
     await settle(tester);
     expect(weloop.isOpen, isFalse);
     expect(platform.controller.calls('close'), hasLength(1));
+  });
+
+  testWidgets('the back button leaves the page below', (tester) async {
+    await pumpPushedPage(tester);
+    await tapLauncher(tester);
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+    expect(weloop.isOpen, isFalse);
+    expect(platform.controller.calls('close'), hasLength(1));
+    expect(pageBelow(), findsOneWidget);
+  });
+
+  testWidgets('the close button leaves the page below', (tester) async {
+    await pumpPushedPage(tester);
+    await weloop.start();
+    platform.controller.opensAtOnce = false;
+    await tapLauncher(tester);
+    await tester.tap(closeButton());
+    await settle(tester);
+    expect(weloop.isOpen, isFalse);
+    expect(platform.controller.calls('close'), hasLength(1));
+    expect(pageBelow(), findsOneWidget);
+  });
+
+  testWidgets('the widget closing under another route removes only the panel', (
+    tester,
+  ) async {
+    await pumpApp(tester);
+    await tapLauncher(tester);
+    unawaited(
+      tester
+          .state<NavigatorState>(find.byType(Navigator))
+          .push(MaterialPageRoute<void>(builder: (_) => const Text('Over'))),
+    );
+    await settle(tester);
+
+    platform.controller.post('close');
+    await settle(tester);
+    expect(weloop.isOpen, isFalse);
+    expect(find.byType(WebViewWidget), findsNothing);
+    expect(find.text('Over'), findsOneWidget);
   });
 
   testWidgets('reset while the page loads asks for no new token', (

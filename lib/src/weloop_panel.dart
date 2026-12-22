@@ -91,7 +91,7 @@ class _WeloopPanelState extends State<_WeloopPanel> {
       (event) {
         if (event.name == 'close' && mounted) {
           _isClosedByWidget = true;
-          Navigator.of(context).maybePop();
+          _leave();
         }
       },
       // Errors are for the app's own listeners.
@@ -103,6 +103,21 @@ class _WeloopPanelState extends State<_WeloopPanel> {
   void dispose() {
     unawaited(_subscription?.cancel());
     super.dispose();
+  }
+
+  // Removes this panel and nothing else. The widget answers with `close` when
+  // the panel is already on its way out, after the back button or the close
+  // button: popping the navigator then would remove the app's page below.
+  void _leave() {
+    final route = ModalRoute.of(context);
+    if (route == null || !route.isActive) {
+      return;
+    }
+    if (route.isCurrent) {
+      route.navigator!.pop();
+    } else {
+      route.navigator!.removeRoute(route);
+    }
   }
 
   @override
@@ -148,7 +163,7 @@ class _WeloopPanelState extends State<_WeloopPanel> {
                           background: background,
                           foreground: foreground,
                           closeLabel: widget.closeLabel,
-                          onClose: () => Navigator.of(context).maybePop(),
+                          onClose: _leave,
                         ),
                 ),
               ],

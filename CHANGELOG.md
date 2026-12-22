@@ -6,6 +6,10 @@
   `reset()`. The `identify-error` event still reports the failure on
   `Weloop.events`. A widget already open stays on screen while the new token
   comes.
+- Closing the panel no longer closes the app page below it. After the back
+  button or the panel's close button, the widget's `close` event popped the
+  page the app had shown before `open`. When the widget closes under a page
+  the app pushed over the panel, only the panel goes.
 
 ## 0.2.0
 
