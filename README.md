@@ -105,9 +105,13 @@ weloop.open(
 ```
 
 The widget opens full screen, over your whole app, and closes with its own
-close button or the Android back button. Until the widget is open, the panel shows a
-progress indicator and a close button. `open` completes when it closes. Links to other sites,
-such as a link in a news post, open in the user's browser.
+close button. The Android back button goes back inside the widget: it closes a
+dialog or returns to the previous screen, and from the widget's first screen it
+closes the widget. It closes the panel when the widget does not take the call,
+or when an earlier one has hung for a second. Until the widget is open, the
+panel shows a progress indicator and a close button, and the back button closes
+it. `open` completes when it closes. Links to other sites, such as a link in a
+news post, open in the user's browser.
 
 The panel takes its few texts and colors from you, not from your theme:
 

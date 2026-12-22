@@ -10,6 +10,11 @@
   button or the panel's close button, the widget's `close` event popped the
   page the app had shown before `open`. When the widget closes under a page
   the app pushed over the panel, only the panel goes.
+- The Android back button goes back inside the widget instead of closing it:
+  it closes a dialog or returns to the previous screen, and closes the widget
+  from its first screen. Before the widget is open, the back button closes
+  the panel as before. It also closes the panel when the call to the widget
+  fails, or when an earlier call has hung for a second or more.
 
 ## 0.2.0
 

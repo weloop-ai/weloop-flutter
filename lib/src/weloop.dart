@@ -222,6 +222,7 @@ class Weloop {
         }
         unawaited(_closeWidget());
       },
+      onBack: _goBack,
     );
     _panel = route;
     unawaited(loaded.then((_) => _showScreen(route, options)));
@@ -270,6 +271,18 @@ class Weloop {
     if (load != null && load.isUsable && controller != null) {
       await _run(await controller, 'close');
     }
+  }
+
+  // Moves the open widget back one step: it closes a dialog, returns to the
+  // previous screen, or closes from its first screen. False when the call did
+  // not reach the widget, so the panel closes rather than trap the user.
+  Future<bool> _goBack() async {
+    final load = _load;
+    final controller = _controller;
+    if (load == null || !load.isUsable || controller == null) {
+      return false;
+    }
+    return _run(await controller, 'back');
   }
 
   /// Raises the survey trigger [event], copied from the survey's setup step
@@ -605,15 +618,18 @@ class Weloop {
     }
   }
 
-  Future<void> _run(
+  // Whether the call reached the widget. A failure is reported on [events].
+  Future<bool> _run(
     WebViewController controller,
     String method, [
     List<Object?> arguments = const [],
   ]) async {
     try {
       await controller.runJavaScript(weloopCallScript(method, arguments));
+      return true;
     } on Object catch (error, stackTrace) {
       _addError(error, stackTrace);
+      return false;
     }
   }
 

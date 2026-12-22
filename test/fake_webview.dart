@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
@@ -75,6 +76,10 @@ class FakeWebViewController extends PlatformWebViewController {
 
   /// Thrown by every script, as by a WebView that is gone.
   Object? scriptError;
+
+  /// Holds every script once recorded, until it completes, as a WebView
+  /// that hangs.
+  Completer<void>? hold;
   String? _url;
   bool _hasWidgetApi = false;
   late FakeNavigationDelegate _delegate;
@@ -139,6 +144,7 @@ class FakeWebViewController extends PlatformWebViewController {
       throw error;
     }
     scripts.add(javaScript);
+    await hold?.future;
     if (javaScript.startsWith('weloop("identify"') && _platform.refusesTokens) {
       post('identify-error', tokenRefused);
     }
