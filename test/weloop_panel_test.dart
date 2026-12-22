@@ -216,6 +216,107 @@ void main() {
     expect(platform.controller.calls('open'), hasLength(1));
   });
 
+  testWidgets('signs in again on the next start after a refused token', (
+    tester,
+  ) async {
+    final events = <WeloopEvent>[];
+    weloop.events.listen(events.add);
+    await pumpApp(tester);
+    await weloop.start();
+    platform.controller.post('identify-error', tokenRefused);
+    await tester.pump();
+    expect(events.last, const WeloopEvent('identify-error', tokenRefused));
+    expect(errors, isEmpty);
+
+    await weloop.start();
+    expect(platform.controller.calls('identify'), hasLength(2));
+    expect(platform.controller.loads, 1);
+    await weloop.start();
+    expect(tokens, 2, reason: 'a signed-in user needs no other token');
+  });
+
+  testWidgets('signs in again after a token refused during sign-in', (
+    tester,
+  ) async {
+    platform.refusesTokens = true;
+    await pumpApp(tester);
+    await weloop.start();
+    expect(tokens, 1);
+
+    platform.refusesTokens = false;
+    await weloop.start();
+    await weloop.start();
+    expect(tokens, 2);
+    expect(platform.controller.loads, 1);
+  });
+
+  testWidgets('signs in again when opened over a refused token', (
+    tester,
+  ) async {
+    await pumpApp(tester);
+    await tapLauncher(tester);
+    platform.controller.post('identify-error', tokenRefused);
+    await settle(tester);
+    expect(weloop.isOpen, isTrue);
+
+    unawaited(weloop.open(tester.element(find.byType(WebViewWidget))));
+    await settle(tester);
+    expect(tokens, 2);
+    expect(platform.controller.calls('identify'), hasLength(2));
+    expect(platform.controller.calls('open'), hasLength(2));
+    expect(closeButton(), findsNothing);
+  });
+
+  testWidgets('signs in again behind a widget already open', (tester) async {
+    await pumpApp(tester);
+    await tapLauncher(tester);
+    platform.controller.post('identify-error', tokenRefused);
+    await settle(tester);
+
+    final token = Completer<String>();
+    provideToken = () => token.future;
+    unawaited(weloop.start());
+    await settle(tester);
+    // Any event updates the panel while the token is awaited.
+    platform.controller.post('unread', {'count': 2});
+    await settle(tester);
+    expect(closeButton(), findsNothing, reason: 'the open widget stays usable');
+    expect(platform.controller.calls('identify'), hasLength(1));
+
+    token.complete('second');
+    await settle(tester);
+    expect(platform.controller.calls('identify'), hasLength(2));
+    expect(closeButton(), findsNothing);
+  });
+
+  testWidgets('signs in again after the identify call fails', (tester) async {
+    final started = weloop.start();
+    platform.controller.scriptError = StateError('The WebView is gone');
+    await started;
+    await tester.pump(); // Delivers the stream's error.
+    expect(errors, [isA<StateError>()]);
+    expect(tokens, 1);
+
+    platform.controller.scriptError = null;
+    await weloop.start();
+    expect(tokens, 2);
+    expect(platform.controller.calls('identify'), hasLength(1));
+    await weloop.start();
+    expect(tokens, 2, reason: 'a signed-in user needs no other token');
+  });
+
+  testWidgets('reset after a refused token signs in once on the new page', (
+    tester,
+  ) async {
+    await pumpApp(tester);
+    await weloop.start();
+    platform.controller.post('identify-error', tokenRefused);
+    await weloop.reset();
+    await weloop.start();
+    expect(platform.controllers, hasLength(2));
+    expect(tokens, 2);
+  });
+
   testWidgets('signs in again when the page reloads on its own', (
     tester,
   ) async {

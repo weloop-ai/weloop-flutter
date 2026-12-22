@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/widgets.dart';
 import 'package:webview_flutter_platform_interface/webview_flutter_platform_interface.dart';
 
@@ -19,9 +21,19 @@ enum FakePage {
   hangs,
 }
 
+/// The payload of `identify-error` for a token used twice.
+const Map<String, Object?> tokenRefused = {
+  'code': 'WIDGET_JWT_REPLAYED',
+  'message': 'Token already used',
+  'status': 401,
+};
+
 /// A WebView with no platform behind it.
 class FakeWebViewPlatform extends WebViewPlatform {
   FakePage page = FakePage.widget;
+
+  /// Whether Weloop refuses each token, before `identify` returns.
+  bool refusesTokens = false;
   final List<FakeWebViewController> controllers = [];
 
   FakeWebViewController get controller => controllers.single;
@@ -60,6 +72,9 @@ class FakeWebViewController extends PlatformWebViewController {
 
   /// Whether the widget answers `open` at once. A slow phone takes seconds.
   bool opensAtOnce = true;
+
+  /// Thrown by every script, as by a WebView that is gone.
+  Object? scriptError;
   String? _url;
   bool _hasWidgetApi = false;
   late FakeNavigationDelegate _delegate;
@@ -68,8 +83,11 @@ class FakeWebViewController extends PlatformWebViewController {
   Iterable<String> calls(String method) =>
       scripts.where((script) => script.startsWith('weloop("$method"'));
 
-  void post(String event) =>
-      _onMessage(JavaScriptMessage(message: '{"event":"$event"}'));
+  void post(String event, [Object? payload]) => _onMessage(
+    JavaScriptMessage(
+      message: jsonEncode({'event': event, 'payload': ?payload}),
+    ),
+  );
 
   /// Reloads the page without a request from the app.
   void restart() {
@@ -117,7 +135,13 @@ class FakeWebViewController extends PlatformWebViewController {
     if (!_hasWidgetApi) {
       throw StateError("Can't find variable: weloop");
     }
+    if (scriptError case final error?) {
+      throw error;
+    }
     scripts.add(javaScript);
+    if (javaScript.startsWith('weloop("identify"') && _platform.refusesTokens) {
+      post('identify-error', tokenRefused);
+    }
     if (javaScript.startsWith('weloop("open"') && opensAtOnce) {
       post('open');
     }

@@ -1,3 +1,12 @@
+## Unreleased
+
+- When the user cannot be signed in, because Weloop refuses the token, gives
+  no session or cannot be reached, the next `start` or `open` asks
+  `tokenProvider` for a new token. The widget used to stay signed out until
+  `reset()`. The `identify-error` event still reports the failure on
+  `Weloop.events`. A widget already open stays on screen while the new token
+  comes.
+
 ## 0.2.0
 
 - `open` shows the panel at once, with a progress indicator and a close button

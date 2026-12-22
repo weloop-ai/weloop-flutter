@@ -180,18 +180,22 @@ weloop.events.listen(
 );
 ```
 
-| Event    | Fires when                                               | Payload                |
-| -------- | -------------------------------------------------------- | ---------------------- |
-| `ready`  | The widget has loaded                                    | None                   |
-| `open`   | The widget opens                                         | None                   |
-| `close`  | The widget closes                                        | None                   |
-| `submit` | Weloop saved a new piece of feedback                     | `{ feedbackId, kind }` |
-| `unread` | The number of conversations with an unread reply changes | `{ count }`            |
+| Event            | Fires when                                                                                          | Payload                     |
+| ---------------- | --------------------------------------------------------------------------------------------------- | --------------------------- |
+| `ready`          | The widget has loaded                                                                               | None                        |
+| `open`           | The widget opens                                                                                    | None                        |
+| `close`          | The widget closes                                                                                   | None                        |
+| `submit`         | Weloop saved a new piece of feedback                                                                | `{ feedbackId, kind }`      |
+| `unread`         | The number of conversations with an unread reply changes                                            | `{ count }`                 |
+| `identify-error` | The user could not be signed in: Weloop refused the token, gave no session, or could not be reached | `{ code, message, status }` |
 
 The stream reports an error when `tokenProvider` fails, the page cannot load or
 a call to the widget fails. After a failed sign-in the widget stays usable
-signed out. A token that Weloop refuses is not reported here: see the section
-called "Troubleshooting".
+signed out. A token that Weloop refuses comes as an `identify-error` event
+instead, with a code from the section called "Troubleshooting". `status` is 0
+when Weloop could not be reached, and `code` and `message` are null when
+Weloop answered without them, as with an error page that is not JSON. After
+either failure, the next `start` or `open` signs in again with a new token.
 
 ## Sign-in attributes
 
@@ -257,7 +261,10 @@ Weloop(
 When the widget stays on its sign-in screen, the widget's console shows
 `[weloop] widget identify failed:` followed by the HTTP status and a code. On
 Android, debug builds copy it to the Flutter logs. On iOS, read it in the
-Safari **Develop** menu, in the console of the widget frame.
+Safari **Develop** menu, in the console of the widget frame. The
+`identify-error` event on `Weloop.events` carries the same code and status,
+with `code` null when the answer is not JSON, such as an error page from a
+proxy.
 
 | Code                                   | Cause                                                                                    |
 | -------------------------------------- | ---------------------------------------------------------------------------------------- |
@@ -268,6 +275,8 @@ Safari **Develop** menu, in the console of the widget frame.
 | `WIDGET_JWT_REPLAYED`                  | The token was already used: sign a new one with a new `jti`                              |
 | `WIDGET_JWT_EMAIL_NOT_IN_ORGANIZATION` | The email belongs to a Weloop account in another organization: contact Weloop            |
 | `AUTH_METHOD_DISABLED`                 | JWT sign-in is not turned on for the project: contact Weloop                             |
+| `NETWORK_ERROR`                        | The sign-in request could not reach Weloop, and `status` is 0: check the network         |
+| `NO_SESSION`                           | Weloop answered the sign-in without a session: contact Weloop                            |
 
 When the panel shows its failure icon after 30 seconds on a working network,
 check the project ID first, then that the network allows `js.weloop.ai` and

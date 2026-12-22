@@ -67,12 +67,17 @@ class WeloopEvent {
   /// Creates an event. The package creates them; use it in tests.
   const WeloopEvent(this.name, [this.payload]);
 
-  /// `ready`, `open`, `close`, `submit` or `unread`. Later widget releases
-  /// may add names: ignore the ones you do not handle.
+  /// `ready`, `open`, `close`, `submit`, `unread` or `identify-error`. Later
+  /// widget releases may add names: ignore the ones you do not handle.
   final String name;
 
   /// The event's JSON payload. `submit` carries `{feedbackId, kind}`,
-  /// `unread` carries `{count}`, the others carry nothing.
+  /// `unread` carries `{count}`, `identify-error` carries
+  /// `{code, message, status}`, the others carry nothing.
+  ///
+  /// In `identify-error`, `status` is 0 when Weloop could not be reached, and
+  /// `code` and `message` are null when Weloop answered without them, as with
+  /// an error page that is not JSON.
   final Object? payload;
 
   @override
@@ -341,6 +346,11 @@ class Weloop {
         _load?.isOpen = true;
       case 'close':
         _load?.isOpen = false;
+      case 'identify-error':
+        // The user could not be signed in (token refused, no session, or
+        // Weloop out of reach): the widget is signed out, and the next start
+        // or open signs in with a new token.
+        _load?.isIdentified = false;
     }
     _updatePanelState();
     _events.add(event);
@@ -431,13 +441,10 @@ class Weloop {
     _panelState.value = switch (load) {
       _PageLoad(hasFailed: true) => WeloopPanelState.failed,
       // `ready` alone is not enough: the widget loads behind the app, and
-      // the page stays blank until it opens.
-      _PageLoad(
-        isUsable: true,
-        isReady: true,
-        isOpen: true,
-        identifying: null,
-      ) =>
+      // the page stays blank until it opens. Once it is open, nothing covers
+      // it again: a new sign-in after a failed one runs while the user still
+      // sees the widget.
+      _PageLoad(isUsable: true, isReady: true, isOpen: true) =>
         WeloopPanelState.ready,
       _ => WeloopPanelState.loading,
     };
@@ -527,10 +534,8 @@ class Weloop {
       return;
     }
     final identifying = load.identifying ??= _requestIdentify(load, controller);
-    _updatePanelState();
     await identifying;
     load.identifying = null;
-    _updatePanelState();
   }
 
   Future<void> _requestIdentify(
@@ -543,12 +548,18 @@ class Weloop {
       // The page can change while the token is fetched: never hand the token
       // to anything but the host page, nor after `reset`.
       if (identical(load, _load) && !load.hasFailed && _isHostPage(url)) {
-        await controller.runJavaScript(
-          weloopCallScript('identify', [
-            {'token': token},
-          ]),
-        );
+        // Set first: `identify-error` can arrive before the call returns.
         load.isIdentified = true;
+        try {
+          await controller.runJavaScript(
+            weloopCallScript('identify', [
+              {'token': token},
+            ]),
+          );
+        } on Object {
+          load.isIdentified = false;
+          rethrow;
+        }
       }
     } on Object catch (error, stackTrace) {
       // The widget stays usable signed out, with the sign-in methods the
@@ -676,7 +687,7 @@ class _PageLoad {
   /// The widget is on screen, with its own close button.
   bool isOpen = false;
 
-  /// A token was handed to the widget.
+  /// A token was sent to the widget, and no `identify-error` came back.
   bool isIdentified = false;
 
   /// The sign-in under way.
