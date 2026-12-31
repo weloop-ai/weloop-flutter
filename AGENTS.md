@@ -113,9 +113,12 @@ Post test feedback only into a project made for testing.
    before 1.0).
 2. Add the version's entry at the top of `CHANGELOG.md`, written for app
    developers.
-3. Merge to `main`, then push the tag `v<version>`. The publish workflow
-   (`.github/workflows/publish.yml`) publishes to pub.dev through GitHub OIDC,
-   in the `pub.dev` environment.
+3. Merge to `main`, then push the tag `v<version>`. Apps install the package
+   from git, at that tag.
+
+The package is not on pub.dev, so the publish workflow
+(`.github/workflows/publish.yml`) is turned off in the repository's Actions
+settings. To publish there, release the first version by hand, then turn it on.
 
 GitHub Actions are pinned to commit SHAs. Dependabot updates them weekly; do
 not replace a SHA with a tag.

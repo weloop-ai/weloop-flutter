@@ -3,7 +3,7 @@ description: >-
   Add the Weloop feedback widget to your Flutter app: sign users in with a
   JWT, open the widget from your own UI or a floating button, and badge
   unread replies.
-version: 0.3.0
+version: 1.0.0
 homepage: https://weloop.ai
 repository: https://github.com/weloop-ai/weloop-flutter
 issue_tracker: https://github.com/weloop-ai/weloop-flutter/issues
