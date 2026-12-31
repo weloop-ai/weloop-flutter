@@ -1,3 +1,20 @@
+## Unreleased
+
+- New `Weloop.showSurvey` shows one survey on its own, in a sheet over your app.
+  It takes the ID that the `survey` event carries.
+- New `survey` event: a survey delivered as **Embedded in a page**, in the Weloop
+  dashboard, is due for the user. Before, such a survey appeared only on the
+  widget's home screen.
+- iOS: an answer that Weloop takes more than a second to give now reaches your
+  app while the widget is closed, such as the unread count after a sign-in or a
+  survey due after a trigger. iOS puts a hidden page to sleep, so the answer
+  waited for the next call to the widget. The page now stays awake for 30
+  seconds after a sign-in, `triggerSurvey` or `setAttributes`.
+- Android: the panel is no longer blank when it opens again while the last one
+  slides out.
+- `open` works again after the app has replaced its whole widget tree under an
+  open panel.
+
 ## 0.3.0
 
 - When the user cannot be signed in, because Weloop refuses the token, gives

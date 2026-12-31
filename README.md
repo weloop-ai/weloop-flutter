@@ -8,7 +8,8 @@ app, already signed in.
   both.
 - Land on a chosen screen: home, the feedback form, news or notifications.
 - Badge your own button with the number of unread replies.
-- Trigger surveys from your app's events.
+- Trigger surveys from your app's events, and show one on its own over your
+  current screen.
 
 The package shows the Weloop widget in a WebView, so your users get every
 Weloop release without an app update.
@@ -159,8 +160,9 @@ ValueListenableBuilder<int>(
 ## Surveys and news
 
 Surveys (NPS, CSAT, questionnaires) that are due for the user appear on the
-widget's home screen. In the Weloop dashboard, deliver them by the widget card
-or by email, not **Embedded in a page**.
+widget's home screen. A survey that you deliver as **Embedded in a page**, in the
+Weloop dashboard, can also appear on its own, over your current screen, when
+your app shows it.
 
 To ask a survey configured for "after an event" to show, raise its trigger ID
 from your app:
@@ -170,6 +172,48 @@ weloop.triggerSurvey('order-completed');
 ```
 
 Your news appears under `WeloopScreen.announcements`.
+
+### Show a survey on its own
+
+When a survey delivered as **Embedded in a page** is due, `events` sends a
+`survey` event. Listen before you call `start()`: the event comes once. Pass its
+ID to `showSurvey`, at once or at a better time:
+
+```dart
+weloop.events.listen((event) {
+  if (event
+      case WeloopEvent(name: 'survey', payload: {'id': final String id})
+      when context.mounted) {
+    weloop.showSurvey(context, id);
+  }
+});
+```
+
+The survey loads out of sight, while your screen stays usable. It then opens in
+a sheet over your whole app, as tall as the survey. The user leaves it by its
+close button, a tap beside the sheet or the Android back button. Without an
+answer, Weloop counts a refusal.
+
+`showSurvey` completes with `true` once the sheet has left the screen, whether
+the user answered or not. It completes with `false`, and shows nothing, when:
+
+- the survey is not due, or no longer is
+- the widget's page is not loaded
+- the panel or another survey is open
+- the survey has not loaded after 5 seconds
+- the user has gone to another screen while it loaded, or the keyboard is open
+- your app has called `close()`, `open()` or `reset()` while it loaded
+
+Weloop counts a view as soon as the survey loads, even when `showSurvey` then
+completes with `false`. A page change inside a nested navigator, such as a tab,
+does not count as another screen: call `close()` there to take the survey back.
+
+Only the user refuses a survey. `Navigator.maybePop()` counts as the back button,
+so it refuses too. A survey that could not show, or that your app took off the
+screen with `close()`, `open()` or `Navigator.pop()`, stays due. You can show it
+again, as an empty form, while the page stays loaded. After `reset()` or a
+restart of the app, Weloop sends a new `survey` event the next time the survey is
+due, such as at the next `triggerSurvey`.
 
 ## Events
 
@@ -192,6 +236,7 @@ weloop.events.listen(
 | `submit`         | Weloop saved a new piece of feedback                                                                | `{ feedbackId, kind }`      |
 | `unread`         | The number of conversations with an unread reply changes                                            | `{ count }`                 |
 | `identify-error` | The user could not be signed in: Weloop refused the token, gave no session, or could not be reached | `{ code, message, status }` |
+| `survey`         | A survey delivered as **Embedded in a page** is due for the user                                    | `{ id, kind }`              |
 
 The stream reports an error when `tokenProvider` fails, the page cannot load or
 a call to the widget fails. After a failed sign-in the widget stays usable
@@ -245,8 +290,9 @@ menu (iOS 16.4 and later).
 - Screenshots, screen recordings and session replay are off: in a WebView
   they would only capture the empty page behind the widget. Users can still
   attach photos and files.
-- Surveys delivered as **Embedded in a page** do not appear. Use the widget
-  card or email delivery.
+- Your app is not told that the user answered a survey. After an answer in the
+  widget itself, or in a sheet that your app closes during the thanks,
+  `showSurvey` can ask the same survey again until the page next loads.
 
 ## Self-hosted Weloop
 

@@ -39,7 +39,7 @@ enum WeloopPanelState {
 /// Built with `widgets.dart` only. The app can use `flutter/material.dart`,
 /// `material_ui` or neither, and a theme or localizations lookup would fail
 /// in the apps that use another library than the package.
-Route<void> weloopPanelRoute({
+TransitionRoute<void> weloopPanelRoute({
   required Future<WebViewController> controller,
   required ValueListenable<WeloopPanelState> state,
   required Stream<WeloopEvent> events,
@@ -69,6 +69,28 @@ Route<void> weloopPanelRoute({
       child: child,
     ),
   );
+}
+
+/// The color behind the widget: [color], or one that fits the device's light
+/// or dark mode.
+Color weloopBackground(BuildContext context, Color? color) =>
+    color ??
+    (MediaQuery.platformBrightnessOf(context) == Brightness.dark
+        ? const Color(0xFF14141F)
+        : const Color(0xFFFFFFFF));
+
+/// Takes [route] off the screen and nothing else: when it is already on its
+/// way out, or under another one, popping the navigator would remove a page of
+/// the app.
+void leaveRoute(Route<void> route) {
+  if (!route.isActive) {
+    return;
+  }
+  if (route.isCurrent) {
+    route.navigator!.pop();
+  } else {
+    route.navigator!.removeRoute(route);
+  }
 }
 
 class _WeloopPanel extends StatefulWidget {
@@ -132,14 +154,8 @@ class _WeloopPanelState extends State<_WeloopPanel> {
   // `pop`, not `maybePop`: `close` reaches here before the frame that lets
   // the back button through again.
   void _leave() {
-    final route = ModalRoute.of(context);
-    if (route == null || !route.isActive) {
-      return;
-    }
-    if (route.isCurrent) {
-      route.navigator!.pop();
-    } else {
-      route.navigator!.removeRoute(route);
+    if (ModalRoute.of(context) case final route?) {
+      leaveRoute(route);
     }
   }
 
@@ -173,10 +189,7 @@ class _WeloopPanelState extends State<_WeloopPanel> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = MediaQuery.platformBrightnessOf(context) == Brightness.dark;
-    final background =
-        widget.backgroundColor ??
-        (isDark ? const Color(0xFF14141F) : const Color(0xFFFFFFFF));
+    final background = weloopBackground(context, widget.backgroundColor);
     final foreground = background.computeLuminance() < 0.5
         ? const Color(0xFFFFFFFF)
         : const Color(0xFF14141F);

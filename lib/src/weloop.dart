@@ -10,6 +10,8 @@ import 'package:webview_flutter_android/webview_flutter_android.dart';
 import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
 
 import 'weloop_panel.dart';
+import 'weloop_survey_script.dart';
+import 'weloop_survey_sheet.dart';
 
 /// Returns a new widget token for the signed-in user, signed by your backend
 /// with the project's identify secret.
@@ -43,6 +45,11 @@ const Duration stuckLoadDelay = Duration(seconds: 10);
 @visibleForTesting
 const Duration tokenTimeout = Duration(seconds: 15);
 
+/// How long the page stays awake on iOS for the answer to a sign-in or
+/// another call.
+@visibleForTesting
+const Duration answerTimeout = Duration(seconds: 30);
+
 /// `NSURLErrorCancelled`.
 const int _cancelledErrorCode = -999;
 
@@ -67,17 +74,22 @@ class WeloopEvent {
   /// Creates an event. The package creates them; use it in tests.
   const WeloopEvent(this.name, [this.payload]);
 
-  /// `ready`, `open`, `close`, `submit`, `unread` or `identify-error`. Later
-  /// widget releases may add names: ignore the ones you do not handle.
+  /// `ready`, `open`, `close`, `submit`, `unread`, `identify-error` or
+  /// `survey`. Later releases may add names: ignore the ones you do not
+  /// handle.
   final String name;
 
   /// The event's JSON payload. `submit` carries `{feedbackId, kind}`,
   /// `unread` carries `{count}`, `identify-error` carries
-  /// `{code, message, status}`, the others carry nothing.
+  /// `{code, message, status}`, `survey` carries `{id, kind}`, the others
+  /// carry nothing.
   ///
   /// In `identify-error`, `status` is 0 when Weloop could not be reached, and
   /// `code` and `message` are null when Weloop answered without them, as with
   /// an error page that is not JSON.
+  ///
+  /// In `survey`, `id` is the one [Weloop.showSurvey] takes, and `kind` is
+  /// `nps`, `csat` or `custom`.
   final Object? payload;
 
   @override
@@ -127,12 +139,13 @@ class Weloop {
   /// Called on every sign-in for a new token. See [WeloopTokenProvider].
   final WeloopTokenProvider tokenProvider;
 
-  /// The accessible name of the close button shown while the widget loads, in
-  /// your app's language. Screen readers announce it.
+  /// The accessible name of the close button shown while the widget loads, and
+  /// of the space beside a survey's sheet, in your app's language. Screen
+  /// readers announce it.
   final String closeLabel;
 
-  /// The color behind the widget: around it, and while it loads. Defaults to
-  /// white, or to a dark color when the device uses dark mode.
+  /// The color behind the widget or a survey: around it, and while it loads.
+  /// Defaults to white, or to a dark color when the device uses dark mode.
   final Color? backgroundColor;
 
   /// The origin `host.html` and `widget.js` are served from.
@@ -151,10 +164,17 @@ class Weloop {
   Future<WebViewController>? _controller;
   _PageLoad? _load;
   Route<void>? _panel;
+
+  // Completes when the last panel has let go of the WebView.
+  Future<void>? _panelGone;
+  WeloopSurveySheet? _survey;
+  Timer? _awake;
   bool _isDisposed = false;
 
   /// Every widget event. Errors carry a failed [tokenProvider] call or a
   /// page that could not load.
+  ///
+  /// Listen before [start]: an event that nobody hears is lost.
   Stream<WeloopEvent> get events => _events.stream;
 
   /// Conversations with a reply the user has not read. Updates while the
@@ -209,7 +229,7 @@ class Weloop {
     }
     // Starts the load first, so the panel never shows the last failure.
     final loaded = _ensureLoaded(shouldSignIn: true);
-    late final Route<void> route;
+    late final TransitionRoute<void> route;
     route = weloopPanelRoute(
       controller: _controller!,
       state: _panelState,
@@ -225,9 +245,18 @@ class Weloop {
       onBack: _goBack,
     );
     _panel = route;
-    unawaited(loaded.then((_) => _showScreen(route, options)));
     try {
-      await navigator.push(route);
+      // Android leaves the panel blank while the WebView is still elsewhere.
+      await _survey?.remove();
+      await _panelGone;
+      // `close`, `reset` or `dispose` can have come meanwhile.
+      if (_isDisposed || !identical(_panel, route) || !navigator.mounted) {
+        return;
+      }
+      _panelGone = route.completed;
+      unawaited(loaded.then((_) => _showScreen(route, options)));
+      // An app that replaces its whole tree never completes the push.
+      await Future.any([navigator.push(route), route.completed]);
     } finally {
       if (identical(_panel, route)) {
         _panel = null;
@@ -251,8 +280,59 @@ class Weloop {
     }
   }
 
-  /// Closes the panel.
+  /// Shows one survey on its own, in a sheet over the whole app.
+  ///
+  /// [surveyId] comes from a `survey` event, which tells that a survey
+  /// delivered as **Embedded in a page** is due for the user. The sheet opens
+  /// once the survey has loaded, at its height. The user leaves it by the
+  /// survey's close button, a tap beside the sheet or the Android back button:
+  /// without an answer, Weloop counts a refusal.
+  ///
+  /// Completes with true once the sheet has left the screen, whether the user
+  /// answered or not. Completes with false when there was nothing to show, or
+  /// when it was not a good time: the survey is not due, the page is not
+  /// loaded, the panel or another survey is open, the survey has not loaded
+  /// after 5 seconds, the root navigator has meanwhile changed screen, the
+  /// keyboard is open, or the app has called [close], [open] or [reset]. A due
+  /// survey stays due, and you can call this again later. After [reset], wait
+  /// for a new `survey` event.
+  Future<bool> showSurvey(BuildContext context, String surveyId) async {
+    final load = _load;
+    final controller = _controller;
+    if (load == null ||
+        !load.isUsable ||
+        controller == null ||
+        _panel != null ||
+        _survey != null) {
+      return false;
+    }
+    final survey = WeloopSurveySheet(
+      surveyId: surveyId,
+      navigator: Navigator.of(context, rootNavigator: true),
+      closeLabel: closeLabel,
+      backgroundColor: backgroundColor,
+      callPage: (method, [arguments = const []]) async =>
+          // A page that is gone took the card with it.
+          identical(load, _load) &&
+          load.isUsable &&
+          await _runScript(
+            await controller,
+            weloopSurveyCallScript(method, arguments),
+          ),
+    );
+    // Before any `await`, so that a second call finds it.
+    _survey = survey;
+    try {
+      await _panelGone;
+      return await survey.show(await controller);
+    } finally {
+      _survey = null;
+    }
+  }
+
+  /// Closes the panel, or the sheet of [showSurvey]. The survey stays due.
   Future<void> close() async {
+    unawaited(_survey?.remove());
     final panel = _panel;
     if (panel == null || _panelState.value == WeloopPanelState.ready) {
       await _closeWidget();
@@ -293,7 +373,8 @@ class Weloop {
 
   /// Raises the survey trigger [event], copied from the survey's setup step
   /// in the dashboard. A survey due for the user then appears on the
-  /// widget's home screen.
+  /// widget's home screen. One delivered as **Embedded in a page** also comes
+  /// as a `survey` event: see [showSurvey].
   Future<void> triggerSurvey(String event) => _call('triggerSurvey', [
     {'event': event},
   ]);
@@ -340,8 +421,10 @@ class Weloop {
     final load = _load;
     _load = null;
     _controller = null;
+    _awake?.cancel();
     load?.end();
     _updatePanelState();
+    unawaited(_survey?.remove());
   }
 
   /// Reads a message `host.html` posted on the channel. Anything else is
@@ -350,6 +433,26 @@ class Weloop {
   void handleMessage(String raw) {
     final event = parseWeloopEvent(raw);
     if (event == null || _events.isClosed) {
+      return;
+    }
+    if (event.name == 'survey-card') {
+      if (event.payload case {
+        'id': final String id,
+        'height': final num? height,
+      }) {
+        _survey?.onCard(id, height?.toDouble());
+      }
+      return;
+    }
+    if (_load case final load? when event.name == 'survey' && !load.isSettled) {
+      // `showSurvey` cannot show it yet, and Weloop sends it only once.
+      unawaited(
+        load.settled.then((_) {
+          if (identical(load, _load)) {
+            handleMessage(raw);
+          }
+        }),
+      );
       return;
     }
     if (event case WeloopEvent(
@@ -419,6 +522,7 @@ class Weloop {
       ),
     );
     _updatePanelState();
+    unawaited(_survey?.remove());
     return load;
   }
 
@@ -449,6 +553,7 @@ class Weloop {
     }
     load.fail();
     _updatePanelState();
+    unawaited(_survey?.remove());
     _addError(error, stackTrace);
   }
 
@@ -529,6 +634,7 @@ class Weloop {
       _fail(load, StateError('$hostUrl is not a Weloop widget page'));
       return;
     }
+    await _runScript(controller, weloopSurveyScript);
     await _identify(load, controller);
     load.settle();
     _updatePanelState();
@@ -575,6 +681,7 @@ class Weloop {
               {'token': token},
             ]),
           );
+          _keepAwake(controller);
         } on Object {
           load.isIdentified = false;
           rethrow;
@@ -619,19 +726,38 @@ class Weloop {
 
   Future<void> _call(String method, List<Object?> arguments) async {
     final controller = await _ensureLoaded();
-    if (controller != null) {
-      await _run(controller, method, arguments);
+    if (controller != null && await _run(controller, method, arguments)) {
+      _keepAwake(controller);
     }
   }
 
-  // Whether the call reached the widget. A failure is reported on [events].
+  // iOS puts a page that is in no window to sleep about a second after the
+  // last call to it. An answer that Weloop sends later, such as a survey due
+  // after a trigger, would wait for the next call.
+  void _keepAwake(WebViewController controller) {
+    if (_load == null || defaultTargetPlatform != TargetPlatform.iOS) {
+      return;
+    }
+    const pause = Duration(milliseconds: 500);
+    _awake?.cancel();
+    _awake = Timer.periodic(pause, (timer) {
+      if (pause * timer.tick >= answerTimeout) {
+        timer.cancel();
+      }
+      unawaited(controller.runJavaScript('0').catchError((Object _) {}));
+    });
+  }
+
   Future<bool> _run(
     WebViewController controller,
     String method, [
     List<Object?> arguments = const [],
-  ]) async {
+  ]) => _runScript(controller, weloopCallScript(method, arguments));
+
+  // Whether the script reached the page. A failure is reported on [events].
+  Future<bool> _runScript(WebViewController controller, String script) async {
     try {
-      await controller.runJavaScript(weloopCallScript(method, arguments));
+      await controller.runJavaScript(script);
       return true;
     } on Object catch (error, stackTrace) {
       _addError(error, stackTrace);
@@ -777,12 +903,18 @@ Map<String, Object> openOptions(
 /// The page's stub queues calls made before `widget.js` loads, so the call
 /// is safe at any point of the load.
 @visibleForTesting
-String weloopCallScript(String method, List<Object?> arguments) {
-  // jsonEncode produces valid JavaScript literals, so no value can break
-  // out of the call.
-  final literals = [method, ...arguments].map(jsonEncode).join(', ');
-  return 'weloop($literals);';
-}
+String weloopCallScript(String method, List<Object?> arguments) =>
+    'weloop(${_literals([method, ...arguments])});';
+
+/// JavaScript that calls a method that `weloopSurveyScript` added to the page.
+@visibleForTesting
+String weloopSurveyCallScript(String method, List<Object?> arguments) =>
+    'weloopNativeSurveys.$method(${_literals(arguments)});';
+
+// jsonEncode produces valid JavaScript literals, so no value can break out of
+// the call.
+String _literals(List<Object?> arguments) =>
+    arguments.map(jsonEncode).join(', ');
 
 /// Whether [url] is the host page at [hostUrl], ignoring its query and
 /// fragment.

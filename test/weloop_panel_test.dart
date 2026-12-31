@@ -585,6 +585,33 @@ void main() {
     expect(pageBelow(), findsOneWidget);
   });
 
+  testWidgets('opens again while the last panel slides out', (tester) async {
+    await pumpApp(tester);
+    await tapLauncher(tester);
+    platform.controller.post('close');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(weloop.isOpen, isFalse);
+    expect(find.byType(WebViewWidget), findsOneWidget);
+    await tapLauncher(tester);
+    expect(tester.takeException(), isNull);
+    expect(weloop.isOpen, isTrue);
+    expect(find.byType(WebViewWidget), findsOneWidget);
+  });
+
+  testWidgets('opens again in an app that replaced its whole tree', (
+    tester,
+  ) async {
+    await pumpApp(tester);
+    await tapLauncher(tester);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await pumpApp(tester);
+    expect(weloop.isOpen, isFalse);
+    await tapLauncher(tester);
+    expect(weloop.isOpen, isTrue);
+    expect(find.byType(WebViewWidget), findsOneWidget);
+  });
+
   testWidgets('the widget closing under another route removes only the panel', (
     tester,
   ) async {

@@ -17,6 +17,10 @@ void main() {
       ]);
       expect(script, 'weloop("identify", ${jsonEncode({'token': hostile})});');
       expect(script, isNot(contains('alert(1); ("\n')));
+      expect(
+        weloopSurveyCallScript('show', ['"); steal("']),
+        r'weloopNativeSurveys.show("\"); steal(\"");',
+      );
     });
 
     test('calls with no arguments', () {
@@ -107,6 +111,19 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(weloop.unreadCount.value, 3);
     expect(events.map((event) => event.name), ['unread', 'unread']);
+  });
+
+  test('keeps the height of a survey card to itself', () async {
+    final weloop = _weloop();
+    final events = <WeloopEvent>[];
+    weloop.events.listen(events.add);
+    weloop
+      ..handleMessage(
+        '{"event":"survey-card","payload":{"id":"s1","height":312}}',
+      )
+      ..handleMessage('{"event":"survey-card","payload":"bad"}');
+    await Future<void>.delayed(Duration.zero);
+    expect(events, isEmpty);
   });
 
   testWidgets('the launcher shows the unread badge', (tester) async {

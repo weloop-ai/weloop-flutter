@@ -22,6 +22,11 @@ here. Their contract is documented in that app's README, section "Native apps
 it, then release the package. Old app releases stay in the stores for years,
 so the contract only grows: never rename or remove an event.
 
+One exception: `host.html` does not pass on the surveys delivered as **Embedded
+in a page**. The package adds a script for them after each load, in
+`weloop_survey_script.dart`. It does nothing on a page that already has
+`weloopNativeSurveys`, so `host.html` can take it over.
+
 ## Layout
 
 | File                           | Owns                                                                            |
@@ -30,16 +35,20 @@ so the contract only grows: never rename or remove an event.
 | `lib/src/weloop.dart`          | `Weloop`: the WebView, JWT sign-in, events, unread count, reset, file picker    |
 | `lib/src/weloop_panel.dart`    | The full-screen route that shows the WebView, back button, loading and failure cover |
 | `lib/src/weloop_launcher.dart` | `WeloopLauncher`: the floating button with the unread badge                     |
+| `lib/src/weloop_survey_sheet.dart` | The sheet that shows one survey on its own, from its loading to its way out  |
+| `lib/src/weloop_survey_script.dart` | The script added to `host.html`: due surveys, and the height of a card     |
 | `test/weloop_test.dart`        | Unit tests for the pure helpers and `handleMessage`                             |
 | `test/weloop_panel_test.dart`  | Behavior tests: loading, failures, sign-in, navigation, on `fake_webview.dart`   |
+| `test/weloop_survey_test.dart` | Behavior tests of surveys: events, sheet, refusals, a page asleep on iOS         |
 | `android/`                     | `WeloopPlugin.kt`: the Android file picker and camera, and its `FileProvider`    |
 | `example/`                     | A runnable app and `tool/token_server.mjs`, a development JWT signer            |
 
 ## Rules
 
 - **One WebView per `Weloop`.** The controller lives as long as the instance.
-  The panel route only attaches it, so closing the panel keeps the widget
-  loaded and the unread count live.
+  The panel and a survey's sheet only attach it, so closing them keeps the
+  widget loaded and the unread count live. One at a time: on Android, a WebView
+  attached twice stays blank.
 - **Only the host page loads in the WebView.** `_onNavigationRequest`
   opens any other page in the browser, and `_identify` checks the page before
   it passes the token: a token must never reach another site.
@@ -54,7 +63,13 @@ so the contract only grows: never rename or remove an event.
   `material_ui`, whose themes and localizations are distinct types. A lookup in
   one fails in an app that uses the other.
 - **A way out at all times.** iOS has no back button: until the widget reports
-  `ready` and `open`, the panel shows its own close button.
+  `ready` and `open`, the panel shows its own close button. A survey's sheet
+  never covers the whole screen, and closes on a tap beside it.
+- **A hidden page sleeps on iOS.** WebKit suspends a page that is in no window
+  about a second after the last call, and an answer from Weloop then waits for
+  the next one. `_keepAwake` calls the page while an answer can come, and a
+  survey loads in the window, under the bottom edge of the screen. Neither a
+  simulator nor Android shows the problem.
 - **Debug-only diagnostics.** Console forwarding and WebView inspection stay
   behind `kDebugMode`.
 - **Never name a JavaScript channel `weloop`.** WebViews install channels as

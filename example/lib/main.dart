@@ -52,10 +52,16 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
-    _weloop.events.listen(
-      (event) => debugPrint('Weloop event: $event'),
-      onError: (Object error) => debugPrint('Weloop error: $error'),
-    );
+    _weloop.events.listen((event) {
+      debugPrint('Weloop event: $event');
+      // A survey delivered as "Embedded in a page" is due: show it now. A real
+      // app can wait for a better time.
+      if (event
+          case WeloopEvent(name: 'survey', payload: {'id': final String id})
+          when mounted) {
+        _weloop.showSurvey(context, id);
+      }
+    }, onError: (Object error) => debugPrint('Weloop error: $error'));
     // Loads the widget in the background, so the unread badge is live.
     _weloop.start();
   }

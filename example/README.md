@@ -2,7 +2,7 @@
 
 A Flutter app that shows the Weloop widget with the `weloop_flutter` package:
 a floating launcher with the unread badge, a news button in the app bar, a
-prefilled feedback form and a survey trigger.
+prefilled feedback form, a survey trigger and a survey on its own.
 
 ## Run it
 
