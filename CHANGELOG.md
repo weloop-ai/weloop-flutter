@@ -1,4 +1,4 @@
-## Unreleased
+## 1.0.0
 
 - New `Weloop.showSurvey` shows one survey on its own, in a sheet over your app.
   It takes the ID that the `survey` event carries.
